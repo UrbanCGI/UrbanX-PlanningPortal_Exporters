@@ -322,6 +322,13 @@ not exported correctly using glTF
 - Link objects to their helpers, Add to IN / Add to RM, Add layer, the Schedule tab, the Gantt, Fill, the scrubber and the Not scheduled list cover every root. Add layer lists each root with its groups in Under, and checks IDs and names across all of them; in a root with no Max layer of its name it waits for Clean up. Link never moves an object from one root to another. The tree shows each root as a bold Root row when there are several. Roots are never objects.
 - The export check reads every root. New: an error for a layer or a phase group of one name in two roots (the Planner reads one); warnings for a root with no Max layer of its name, two root helpers of one name, and a top-level "phasing" Max layer with no root helper; a note listing the roots. The export log gives one phasing counts line per root, and a total that counts each Max layer once.
 
-## The Planner's IDs and notes (UrbanCGI fork, next release)
+## v20261029.13: The Planner's IDs and notes (UrbanCGI fork)
 **Changes**
 - The Planner's layer list may end with three more columns, Activity IDs, TBC notes and Notes: what the Planner's folder editor holds for each folder (the source activities behind it, such as P6 activity IDs; why its dates are to be confirmed; free notes). The Schedule tab reads them and shows the chosen row's under the side list's heading, as read-only text that can be copied, and at the end of the tooltip of its name in the tree. They are only shown, never used to build anything. A list without them reads as before; an older tool lists them as columns not read.
+
+## Sub-stages up to 999 (UrbanCGI fork, next release)
+**Changes**
+- A layer ID's sub-stage now runs from 1 to 999 (`51_01_100`), so a stage may hold more than 99 layers. The phase and the stage keep one or two digits. Before, `51_01_100` read as layer `51_01` with a name starting `100_`, so every layer of a stage from the hundredth on was taken for the same layer: the Planner's layer list marked them as sharing an ID.
+- Three digits starting with 0 are still no sub-stage, so a copy number 3ds Max adds (`_RM_06_05_002`) is never read as a layer. Four digits are never a sub-stage.
+- The layer list, Add layer (its sub-stage box goes to 999), Clean up scene graph, the export check and Fix phasing names follow the same rule. Fix phasing names now corrects an old sub-stage of three digits (`02_02-123`) instead of leaving it to rename by hand.
+- A layer named for a three-digit number right after its ID (`03_09_100_Year_Flood`) now reads as sub-stage 100 of stage 09. The Planner warns about such a name when it is typed.

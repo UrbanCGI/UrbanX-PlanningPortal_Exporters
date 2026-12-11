@@ -64,7 +64,8 @@ namespace Utilities.Planner
         private static readonly Regex GroupPattern = new Regex(@"^_([0-9]+)_(" + NotLineEnd + @"+)\z", Options);
         // <phase>[._]<stage>[_<split>]_<name>, the split also after a hyphen or a full stop as it was written before (then
         // followed by an underscore). A split written the current way is read as the Planner reads a third number (its
-        // LAYER_STAGE, PlannerNaming.LayerStage): one or two digits after a run of underscores or spaces, here one that
+        // LAYER_STAGE, PlannerNaming.LayerStage): one or two digits, or three not starting with 0
+        // (PlannerNaming.LayerSubPattern), after a run of underscores or spaces, here one that
         // starts with the underscore, then an underscore or a space, so "02_01__2_...", "02_01_ 2_..." and "02_01_2 ..."
         // are sub-stage 2 to the Planner and to the fix alike (which writes them 02_01_2_...). A date after the stage
         // ("02_01_17-08-26_...") stays in the name, and an ID that ends in its third number with nothing after it
@@ -72,7 +73,7 @@ namespace Utilities.Planner
         // any number of digits, as the Planner reads it; ReadLayerName leaves one of three digits or more as it is. Groups:
         // phase, after (the character after the phase), stage, sep (the characters before the split), split, gap (the
         // character after a split written the current way), rest.
-        private static readonly Regex LayerPattern = new Regex(@"^(?<phase>[0-9]+)(?<after>[._])(?<stage>[0-9]+)(?:(?<sep>[.-])(?<split>[0-9]+)_|(?<sep>_[_ ]*)(?<split>[0-9]{1,2})(?<gap>[_ ])|_(?![_ ]*[0-9]{1,2}[_ ]*\z))(?<rest>" + NotLineEnd + @"+)\z", Options);
+        private static readonly Regex LayerPattern = new Regex(@"^(?<phase>[0-9]+)(?<after>[._])(?<stage>[0-9]+)(?:(?<sep>[.-])(?<split>[0-9]+)_|(?<sep>_[_ ]*)(?<split>" + PlannerNaming.LayerSubPattern + @")(?<gap>[_ ])|_(?![_ ]*" + PlannerNaming.LayerSubPattern + @"[_ ]*\z))(?<rest>" + NotLineEnd + @"+)\z", Options);
         // A layer of one number whose sub-stage is written an old way, "06-2_<name>" or "06.2_<name>": the convention has
         // no room for it, so its phase goes in front (OneNumberPhase). LayerPattern reads the full stop form too, as a full
         // stop after the phase ("6.06_..."); the objects tell the two apart (ReadOneNumber). Each number takes any digits,
@@ -158,9 +159,10 @@ namespace Utilities.Planner
         /// fixer needs to correct it, or why a name that reads as a layer ID is left as it is (<see cref="LayerRead.Left"/>),
         /// so that the fixer's Check lines and the naming check give the same reasons:
         ///   - one number with an old sub-stage whose objects give it no phase, or several (<see cref="OneNumberPhase"/>);
-        ///   - an old form with a number of three digits or more ("02_02-123_...", "06-123_...", "100-2_..."): the
-        ///     underscore form writes each number with one or two digits, and "02_02_123_..." would be stage 2 named
-        ///     "123_..." to the Planner, so converting it would lose the sub-stage;
+        ///   - an old form with a number too long for the underscore form ("02_02-1234_...", "06-012_...", "100-2_..."): it
+        ///     writes the phase and the stage with one or two digits and a sub-stage up to 999 with no 0 in front
+        ///     (<see cref="LongSplit"/>), and "02_02_1234_..." would be stage 2 named "1234_..." to the Planner, so
+        ///     converting it would lose the sub-stage;
         ///   - an ID written the current way that the Planner reads otherwise than the fix (a number of three digits,
         ///     "02_123_..." being stage 2 of one number to the Planner): retagging the objects to the fix's reading would
         ///     part them from their layer in the Planner. A full stop after the phase ("6.06_...") is a slip the fix
@@ -173,7 +175,7 @@ namespace Utilities.Planner
             if (one != null)
             {
                 read.One = one;
-                if (one.StageText.Length > 2 || one.SplitText.Length > 2 || one.Phase > 99)
+                if (one.StageText.Length > 2 || LongSplit(one.SplitText) || one.Phase > 99)
                 {
                     read.Left = LayerLeft.LongNumber;
                 }
@@ -204,7 +206,7 @@ namespace Utilities.Planner
             };
             read.Reading = reading;
             if (reading.SplitForm != PlannerLegacyForm.None
-                && (match.Groups["phase"].Length > 2 || match.Groups["stage"].Length > 2 || match.Groups["split"].Length > 2))
+                && (match.Groups["phase"].Length > 2 || match.Groups["stage"].Length > 2 || LongSplit(match.Groups["split"].Value)))
             {
                 read.Left = LayerLeft.LongNumber;
                 return read;
@@ -277,6 +279,16 @@ namespace Utilities.Planner
                 Phases = phases
             };
         }
+
+        // A sub-stage written an old way that the underscore form cannot write: more than three digits, or three starting
+        // with 0 (the Planner reads a third number of one or two digits, or of 100 to 999: PlannerNaming.LayerSubPattern).
+        internal static bool LongSplit(string split)
+        {
+            return split.Length > 3 || (split.Length == 3 && split[0] == '0');
+        }
+
+        /// <summary>Why a name with a number too long for a layer ID is left as it is (<see cref="LayerLeft.LongNumber"/>).</summary>
+        internal const string LongNumberText = "the convention writes the phase and the stage of a layer ID with one or two digits, and a sub-stage up to 999";
 
         /// <summary>The reason a sub-stage written an old way gets the underscore.</summary>
         public static string SubStageReason(PlannerLegacyForm form)
@@ -645,7 +657,7 @@ namespace Utilities.Planner
             }
             // Last line of defence for the IDs: each corrected name must read back, to the fix and to the Planner, as the
             // phase, stage and split it was given, or its objects, retagged to that ID, would part from it in the Planner
-            // (a split of three digits, in a stage of a hundred layers, would read as part of the name). Such a layer is left
+            // (a split of four digits, in a stage of a thousand layers, would read as part of the name). Such a layer is left
             // as it is, with its objects, like one that cannot be moved into its group, and listed.
             foreach (var layer in layers.Where(l => !ReadsBackAs(l.NewName, l.Phase, l.Stage, l.Split)).ToList())
             {
@@ -894,7 +906,7 @@ namespace Utilities.Planner
         }
 
         // The ID with its split (after an underscore) and the description read back as that ID and that description: a
-        // description starting with a number of one or two digits and an underscore or a space would read as the split of
+        // description starting with a number a split can be (one or two digits, or 100 to 999) and an underscore or a space would read as the split of
         // an ID that has none (and one that is only such a number does not read as a layer at all).
         private static bool ReadsAsLayer(string id, string split, string description)
         {
@@ -1046,7 +1058,7 @@ namespace Utilities.Planner
                     var written = one != null
                         ? name.Substring(0, one.StageText.Length + 1 + one.SplitText.Length)
                         : name.Substring(0, read.Match.Groups["split"].Index + read.Match.Groups["split"].Length);
-                    return "the convention writes each number of a layer ID with one or two digits (" + written + "); left as it is - rename it by hand";
+                    return LongNumberText + " (" + written + "); left as it is - rename it by hand";
                 case LayerLeft.PlannerReadsOtherwise:
                     var ours = Pad2(read.Reading.Phase) + "_" + Pad2(read.Reading.Stage)
                         + (read.Match.Groups["split"].Success ? "_" + read.Match.Groups["split"].Value : string.Empty);

@@ -761,8 +761,8 @@ namespace Utilities.Tests
         /// <summary>
         /// Groups where the fixer's top node has its layers that read as a layer ID the fixer cannot read: a group of one
         /// number whose objects directly in it give no phase (they sit in a Max group in the layer) or several, and an old
-        /// form with a number of three digits or more. Each is renamed by hand with the fixer's reason, and so are the objects
-        /// directly in it, which wait for their layer.
+        /// form with a number too long for a layer ID (a sub-stage past 999). Each is renamed by hand with the fixer's reason,
+        /// and so are the objects directly in it, which wait for their layer.
         /// </summary>
         [Fact]
         public void LayersTheFixerCannotReadAreRenamedByHandWithTheReason()
@@ -776,8 +776,8 @@ namespace Utilities.Tests
             scene.Add("Ph3_St08-1_IN_A", mixed);
             scene.Add("Ph4_St08-1_IN_B", mixed);
             scene.Add("Ph3_St04-1_IN_C", scene.Add("09-1_None_18-08-26", north));
-            scene.Add("Ph3_St02-123_IN_Wall", scene.Add("03_02-123_Wall_19-08-26", north));
-            scene.Add("Ph3_St06-123_IN_Post", scene.Add("06-123_Post_20-08-26", north));
+            scene.Add("Ph3_St02-1234_IN_Wall", scene.Add("03_02-1234_Wall_19-08-26", north));
+            scene.Add("Ph3_St06-1234_IN_Post", scene.Add("06-1234_Post_20-08-26", north));
 
             var report = PlannerNamingValidator.Validate(NodesOf(scene), Today);
             foreach (var issue in report.Issues) output.WriteLine(issue.ToString());
@@ -787,10 +787,10 @@ namespace Utilities.Tests
                 + "the layer has a tag of stage 06_2 to give its phase).", oneNumber["06-2_Hoarding_17-08-26"]);
             Assert.EndsWith("Its objects' tags of that stage carry phases 3 and 4, so rename it by hand with the phase it belongs to.", oneNumber["08-1_Mixed_17-08-26"]);
             Assert.EndsWith("None of its objects has a tag of stage 09_1 to give the phase, so rename it by hand with the phase it belongs to.", oneNumber["09-1_None_18-08-26"]);
-            Assert.Equal("Group '06-123_Post_20-08-26' is one number with a sub-stage written the old way (06-123), and the convention writes each number of a layer ID with one or "
-                + "two digits: rename it by hand, with its phase in front and a sub-stage of one or two digits (<phase>_06_<m>_<name>).",
-                oneNumber["06-123_Post_20-08-26"]);
-            Assert.EndsWith("Rename them by hand (the convention writes each number of a layer ID with one or two digits): 03_02-123_Wall_19-08-26.",
+            Assert.Equal("Group '06-1234_Post_20-08-26' is one number with a sub-stage written the old way (06-1234), but the convention writes the phase and the stage of a "
+                + "layer ID with one or two digits, and a sub-stage up to 999: rename it by hand, with its phase in front (<phase>_06_<m>_<name>).",
+                oneNumber["06-1234_Post_20-08-26"]);
+            Assert.EndsWith("Rename them by hand (the convention writes the phase and the stage of a layer ID with one or two digits, and a sub-stage up to 999): 03_02-1234_Wall_19-08-26.",
                 Assert.Single(report.Issues, i => i.Message.Contains("group name(s) write the sub-stage the old way")).Message);
             var objects = Assert.Single(report.Issues, i => i.Message.Contains("object name(s) write the sub-stage the old way")).Message;
             Assert.Contains("Rename them by hand: Ph3_St06-2_IN_Panel_A, Ph3_St06-2_IN_Panel_B; ", objects);
@@ -798,13 +798,13 @@ namespace Utilities.Tests
                 + "directly in the layer carry phases 3 and 4)", objects);
             Assert.Contains("Ph3_St04-1_IN_C (their layer '09-1_None_18-08-26' needs renaming by hand too: none of the objects directly in the layer has a tag of stage "
                 + "09_1 to give its phase)", objects);
-            Assert.Contains("Ph3_St02-123_IN_Wall (their layer '03_02-123_Wall_19-08-26' needs renaming by hand too: the convention writes each number of a layer "
-                + "ID with one or two digits)", objects);
+            Assert.Contains("Ph3_St02-1234_IN_Wall (their layer '03_02-1234_Wall_19-08-26' needs renaming by hand too: the convention writes the phase and the stage "
+                + "of a layer ID with one or two digits, and a sub-stage up to 999)", objects);
 
             // The fixer leaves them all, and lists the objects directly in them that wait for their layers.
             var plan = scene.Plan();
             Assert.False(plan.HasChanges());
-            Assert.Equal(new[] { "Ph3_St02-123_IN_Wall", "Ph3_St04-1_IN_C", "Ph3_St06-123_IN_Post", "Ph3_St08-1_IN_A", "Ph4_St08-1_IN_B" },
+            Assert.Equal(new[] { "Ph3_St02-1234_IN_Wall", "Ph3_St04-1_IN_C", "Ph3_St06-1234_IN_Post", "Ph3_St08-1_IN_A", "Ph4_St08-1_IN_B" },
                 plan.Rows.Where(r => r.Item == PhasingFixItem.Object).Select(r => r.CurrentName).OrderBy(n => n, StringComparer.Ordinal).ToArray());
         }
 

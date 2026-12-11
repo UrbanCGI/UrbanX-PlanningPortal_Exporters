@@ -71,6 +71,13 @@ namespace Utilities.Tests
             Assert.Contains("one or two digits", Problem(Layer(2, 100, null, "X")));
             Assert.Contains("one or two digits", Problem(Layer(2, 1, 0, "X")));
             Assert.Contains("one or two digits", Problem(Group(100, "Zone")));
+            // A stage holds more than 99 layers: a sub-stage runs to 999.
+            Assert.Equal("51_01_100_Deck", Compose(Layer(51, 1, 100, "Deck")));
+            Assert.Equal("51_01_999_Deck", Compose(Layer(51, 1, 999, "Deck")));
+            Assert.Equal("51_01_100_Deck", PlannerNaming.ParseLayerNameV2("51_01_100_Deck").Label);
+            Assert.Equal("the phase and the stage of a layer ID have one or two digits, and a sub-stage runs from 1 to 999", Problem(Layer(51, 1, 1000, "Deck")));
+            Assert.Equal("the name 02_05_100_Year_Flood does not read back with the ID 02_05 (it reads as 02_05_100): the name must not start with a number",
+                Problem(Layer(2, 5, null, "100 Year Flood")));
         }
 
         [Fact]

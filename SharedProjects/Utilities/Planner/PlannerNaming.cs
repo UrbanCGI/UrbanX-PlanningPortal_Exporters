@@ -352,6 +352,20 @@ namespace Utilities.Planner
             '\u2006', '\u2007', '\u2008', '\u2009', '\u200A', '\u2028', '\u2029', '\u202F', '\u205F', '\u3000', '\uFEFF'
         };
 
+        // A layer ID's numbers as pattern text, for every reader of one (the Planner's LAYER_SUB_PATTERN, LAYER_ID_PATTERN
+        // and LAYER_ID_TEXT_PATTERN): the phase and the stage have one or two digits; the sub-stage one or two, or three
+        // that do not start with 0 (100 to 999), so a stage can hold more than 99 layers and a copy number 3ds Max writes
+        // ("_002") is still no sub-stage.
+        private const string LayerNumberPattern = "[0-9]{1,2}";
+        /// <summary>A layer ID's sub-stage.</summary>
+        internal const string LayerSubPattern = "(?:[0-9]{1,2}|[1-9][0-9]{2})";
+        /// <summary>A two- or three-number layer ID ("06_05", "06_05_2", "51_01_100"), its numbers captured: phase, stage, sub-stage.</summary>
+        internal const string LayerIdPattern = "(" + LayerNumberPattern + ")_(" + LayerNumberPattern + ")(?:_(" + LayerSubPattern + "))?";
+        /// <summary>The same ID with nothing captured.</summary>
+        internal const string LayerIdTextPattern = LayerNumberPattern + "_" + LayerNumberPattern + "(?:_" + LayerSubPattern + ")?";
+        /// <summary>The largest sub-stage a layer ID holds.</summary>
+        internal const int MaxSubStage = 999;
+
         // [0-9] rather than \d throughout: .NET's \d matches every Unicode digit, the Planner's JavaScript \d
         // only ASCII digits, and the port must read exactly what the Planner reads. Likewise \z rather than $
         // (.NET's $ also matches before a final line feed, JavaScript's only at the very end) and JavaScriptSpace
@@ -374,12 +388,12 @@ namespace Utilities.Planner
         // first branch reads it). The Planner's LAYER_PHASE.
         private static readonly Regex LayerPhase = new Regex(@"^[0-9]{1,2}\z", Options);
         // The rest of the ID, at the start of what follows the first number and its separators: the stage, one or two
-        // digits, then the sub-stage after underscores or spaces, one or two digits, or the old one after a hyphen, each
-        // followed by an underscore, a space or the end; or the older full stop sub-stage, followed by an underscore or the
+        // digits, then the sub-stage after underscores or spaces, one or two digits or three not starting with 0
+        // (LayerSubPattern), or the old one after a hyphen, each followed by an underscore, a space or the end; or the older full stop sub-stage, followed by an underscore or the
         // end (as a dotted order). The last number of the ID is never followed by a hyphen, so a date is never part of
         // it: "02_01_17-08-26_Kerbs" is stage 1 (after "01_17" comes a hyphen), "01_18-09-26_Kerbs" has no stage at all
         // (after "18-09" comes a hyphen too). The Planner's LAYER_STAGE.
-        private static readonly Regex LayerStage = new Regex(@"^[0-9]{1,2}(?:[_ ]+[0-9]{1,2}|-[0-9]+)?(?=[_ ]|\z)|^[0-9]{1,2}\.[0-9]+(?=_|\z)", Options);
+        private static readonly Regex LayerStage = new Regex(@"^[0-9]{1,2}(?:[_ ]+" + LayerSubPattern + @"|-[0-9]+)?(?=[_ ]|\z)|^[0-9]{1,2}\.[0-9]+(?=_|\z)", Options);
         // A stage token: the stage digits, then an optional sub-stage after an underscore (objects; groups also after
         // several, or spaces) or the old "-" or ".".
         private static readonly Regex StageNumber = new Regex(@"^([0-9]+)(?:(?:[_ ]+|[.-])([0-9]+))?", Options);
@@ -642,16 +656,18 @@ namespace Utilities.Planner
         private const string JavaScriptSpaceOrUnderscore = @"[\t\n\u000B\f\r \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF_]";
         private const string JavaScriptAnyChar = @"[^\n\r\u2028\u2029]";
 
-        // A layer node's ID: two or three numbers of one or two digits, apart by single underscores, then an underscore or
-        // the end. After a two-number ID, a name starting with one or two digits and an underscore reads as the third
-        // number ("02_05_3_Storey_Frame" is 02_05_3). Nothing else starts a layer in a new-name model: not one number
+        // A layer node's ID: two or three numbers (LayerIdPattern: one or two digits each, the third up to three when it
+        // does not start with 0), apart by single underscores, then an underscore or the end. After a two-number ID, a name
+        // starting with such a number and an underscore reads as the third number ("02_05_3_Storey_Frame" is 02_05_3,
+        // "02_05_100_Year_Flood" is 02_05_100). Nothing else starts a layer in a new-name model: not one number
         // ("05_Retainment"), an older sub-stage ("02_05-2_...", "02_05.2_..."), a space after the ID ("02_05 Kerbs",
-        // "02_05_3 Kerbs": IdThenSpaceV2) or a longer number ("02_100_..."). The Planner's LAYER_ID_V2.
-        private static readonly Regex LayerIdV2 = new Regex(@"^([0-9]{1,2})_([0-9]{1,2})(?:_([0-9]{1,2}))?(?=_|\z)", Options);
+        // "02_05_3 Kerbs": IdThenSpaceV2) or a longer number ("02_100_...", "02_05_1000_..."; "02_05_012_..." is layer
+        // 02_05, its name starting "012"). The Planner's LAYER_ID_V2.
+        private static readonly Regex LayerIdV2 = new Regex("^" + LayerIdPattern + @"(?=_|\z)", Options);
         // A two- or three-number layer ID, then a space where its underscore belongs: "03_03 Kerbs", "03_03_2 Kerbs" (never
         // layer 03_03 named "2 Kerbs"). The Planner's ID_THEN_SPACE_V2.
         private static readonly Regex IdThenSpaceV2 = new Regex(
-            @"^([0-9]{1,2})_([0-9]{1,2})(?:_([0-9]{1,2}))?" + JavaScriptSpace + "+(?=" + JavaScriptNonSpace + ")", Options);
+            "^" + LayerIdPattern + JavaScriptSpace + "+(?=" + JavaScriptNonSpace + ")", Options);
         // A run of whitespace and underscores holding some whitespace: one underscore where the name should have one.
         internal static readonly Regex SpaceRunV2 = new Regex(JavaScriptSpaceOrUnderscore + "*" + JavaScriptSpace + JavaScriptSpaceOrUnderscore + "*", Options);
         // An old Ph/St tag anywhere in a name, in any capitals, the older sub-stages included: "Ph2_St01_4_IN_Kerbs2",
@@ -659,22 +675,22 @@ namespace Utilities.Planner
         private static readonly Regex OldTag = new Regex(@"(^|_)Ph[0-9]+_St[0-9]+(?:[._-][0-9]+)?_(IN|RM)(?=_|" + JavaScriptSpace + @"|\z)", OptionsIgnoreCase);
         // The tags, in capitals only ("In_Situ_Wall" carries none). The leading tag at the very start, with something after
         // it. The trailing tag pinned to the end: the type word, then the layer it names, if any, as two or three numbers
-        // of one or two digits (spec 2.2, steps 3 and 4).
+        // (LayerIdPattern; spec 2.2, steps 3 and 4).
         internal static readonly Regex TagLeadV2 = new Regex(@"^(IN|RM)_(?=" + JavaScriptAnyChar + ")", Options);
-        internal static readonly Regex TagTrailV2 = new Regex(@"_(IN|RM)(?:_([0-9]{1,2})_([0-9]{1,2})(?:_([0-9]{1,2}))?)?\z", Options);
+        internal static readonly Regex TagTrailV2 = new Regex("_(IN|RM)(?:_" + LayerIdPattern + @")?\z", Options);
         // A type word followed by digits that are not a layer ID, often a copy number 3ds Max wrote after the tag: one
-        // number ("_RM_1"), digits glued on ("_RM001"), a three-digit number ("_RM_06_05_002"), a fourth number
-        // ("_RM_06_05_2_3").
+        // number ("_RM_1"), digits glued on ("_RM001"), a three-digit number starting with 0 ("_RM_06_05_002"), a fourth
+        // number ("_RM_06_05_2_3").
         private static readonly Regex NotAnIdV2 = new Regex(@"_(IN|RM)[_0-9]*[0-9]\z", Options);
         // A layer ID, then what would be a leading tag: "02_01_4_IN_Kerb", which carries no tag.
-        private static readonly Regex IdThenTagV2 = new Regex(@"^[0-9]{1,2}_[0-9]{1,2}(?:_[0-9]{1,2})?_(IN|RM)_", Options);
+        private static readonly Regex IdThenTagV2 = new Regex("^" + LayerIdTextPattern + "_(IN|RM)_", Options);
         // A type word starting the own name: "RM_RM_Marwood_Barrier3" leaves "RM_Marwood_Barrier3".
         private static readonly Regex TypeFirstV2 = new Regex(@"^(IN|RM)(?:_|\z)", Options);
         // A type word as a word of its own, between others: "Pipe_RM_Trench".
         private static readonly Regex TypeInMiddleV2 = new Regex(@"_(IN|RM)_", Options);
         // Lower-case near-tags, which are not read: "in_..." at the start, "..._rm" or "..._in_03_01" at the end.
         private static readonly Regex LowerLeadV2 = new Regex(@"^(in|rm)_", Options);
-        private static readonly Regex LowerTrailV2 = new Regex(@"_(in|rm)(?:_[0-9]{1,2}_[0-9]{1,2}(?:_[0-9]{1,2})?)?\z", Options);
+        private static readonly Regex LowerTrailV2 = new Regex("_(in|rm)(?:_" + LayerIdTextPattern + @")?\z", Options);
         // A tag word in the text after a space, which is never read: "IN_Road Plates_RM_03_09".
         private static readonly Regex NoteTagV2 = new Regex(@"_IN|_RM|IN_|RM_", Options);
         // The underscores trimmed from both ends of an own name.
@@ -682,11 +698,11 @@ namespace Utilities.Planner
         // The last number of an own name, which a copy in 3ds Max renumbers: "Barrier_01", "Barrier01".
         private static readonly Regex LastNumber = new Regex(@"_?[0-9]+\z", Options);
         // A layer ID closing an own name, as two or three numbers: "Kerb_06_05_2".
-        private static readonly Regex OwnEndsInId = new Regex(@"_([0-9]{1,2})_([0-9]{1,2})(?:_([0-9]{1,2}))?\z", Options);
+        private static readonly Regex OwnEndsInId = new Regex("_" + LayerIdPattern + @"\z", Options);
         // An activity copied with Duplicate: its name ends " (copy)", once or more.
         private static readonly Regex CopySuffix = new Regex(@" \(copy\)\z", Options);
         // The type word and layer ID closing an activity's name as Generate writes it, before any note after a space.
-        private static readonly Regex NameEventV2 = new Regex(@"_(?:IN|RM)_([0-9]{1,2})_([0-9]{1,2})(?:_([0-9]{1,2}))?\z", Options);
+        private static readonly Regex NameEventV2 = new Regex("_(?:IN|RM)_" + LayerIdPattern + @"\z", Options);
         /// <summary>
         /// Every naming issue's severity, as the exporter's naming check reports it, its wording and the Planner's code (the
         /// Planner's NAMING_ISSUE_V2): the illegal cases are errors.

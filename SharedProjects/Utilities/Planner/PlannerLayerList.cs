@@ -37,8 +37,10 @@ namespace Utilities.Planner
             SubStage = subStage;
         }
 
-        // One or two digits each, "_" between them (the sub-stage also after the old "-" or "."), and nothing else.
-        private static readonly Regex IdText = new Regex(@"^([0-9]{1,2})(?:_([0-9]{1,2})(?:[_.-]([0-9]{1,2}))?)?\z", RegexOptions.CultureInvariant);
+        // One or two digits each, the sub-stage up to three when it does not start with 0 (PlannerNaming.LayerSubPattern),
+        // "_" between them (the sub-stage also after the old "-" or "."), and nothing else.
+        private static readonly Regex IdText = new Regex(
+            @"^([0-9]{1,2})(?:_([0-9]{1,2})(?:[_.-](" + PlannerNaming.LayerSubPattern + @"))?)?\z", RegexOptions.CultureInvariant);
 
         /// <summary>The ID as the list's ID column writes it ("02_01_2", "06"), or null when it is not one.</summary>
         public static PlannerLayerIdKey FromText(string text)

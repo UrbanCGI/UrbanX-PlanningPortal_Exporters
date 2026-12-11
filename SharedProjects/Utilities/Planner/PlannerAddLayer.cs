@@ -334,9 +334,9 @@ namespace Utilities.Planner
                 return null;
             }
             if (spec.Phase.Value < 0 || spec.Phase.Value > 99 || spec.Stage < 0 || spec.Stage > 99
-                || (spec.SubStage.HasValue && (spec.SubStage.Value < 1 || spec.SubStage.Value > 99)))
+                || (spec.SubStage.HasValue && (spec.SubStage.Value < 1 || spec.SubStage.Value > PlannerNaming.MaxSubStage)))
             {
-                problem = "each number of a layer ID has one or two digits (a sub-stage from 1)";
+                problem = "the phase and the stage of a layer ID have one or two digits, and a sub-stage runs from 1 to 999";
                 return null;
             }
             var id = Id(spec);

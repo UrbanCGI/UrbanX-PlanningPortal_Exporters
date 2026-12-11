@@ -1133,7 +1133,9 @@ namespace Utilities.Tests
             Assert.Equal(PlannerLegacyForm.Dot, PhasingNameFixer.ReadLayerId("01_04.2_Phase1_Retainment_Installation_18-09-26_23-10-26").SplitForm);
             Assert.Equal(PlannerLegacyForm.Hyphen, PhasingNameFixer.ReadLayerId("01_04-2_Phase1_Retainment_Installation_18-09-26_23-10-26").SplitForm);
             Assert.Null(PhasingNameFixer.ReadLayerId("01_04_17-08-26_Kerbs").Split);  // a date after the stage is not its split
-            Assert.Null(PhasingNameFixer.ReadLayerId("01_04_123_Kerbs").Split);       // a third number has one or two digits
+            Assert.Equal(123, PhasingNameFixer.ReadLayerId("01_04_123_Kerbs").Split); // a third number has one or two digits, or three from 100
+            Assert.Null(PhasingNameFixer.ReadLayerId("01_04_012_Kerbs").Split);       // three starting with 0 are part of the name
+            Assert.Null(PhasingNameFixer.ReadLayerId("01_04_1234_Kerbs").Split);      // and so are four
             Assert.Null(PhasingNameFixer.ReadLayerId("06-2_Hoarding_17-08-26"));      // one number: the phase comes from its objects
             Assert.Null(PhasingNameFixer.ReadLayerId("02_17-08-26_Kerbs"));
             Assert.Null(PhasingNameFixer.ReadLayerId("_02_Phase_Two"));
@@ -1390,22 +1392,22 @@ namespace Utilities.Tests
         }
 
         /// <summary>
-        /// The convention writes each number of a layer ID with one or two digits. An old form with a longer number is left
-        /// as it is, as its underscore form would read otherwise ("02_02_123_..." is stage 2 named "123_..." to the
-        /// Planner), and so is an ID that the Planner reads otherwise than the fix ("02_123_...", stage 2 of one number to
-        /// the Planner): retagged to the fix's reading, its objects would part from it. Each is listed, and so are its
-        /// objects still to convert.
+        /// The convention writes the phase and the stage of a layer ID with one or two digits, and a sub-stage up to 999 with
+        /// no 0 in front. An old form with a longer number is left as it is, as its underscore form would read otherwise
+        /// ("02_02_1234_..." is stage 2 named "1234_..." to the Planner), and so is an ID that the Planner reads otherwise
+        /// than the fix ("02_123_...", stage 2 of one number to the Planner): retagged to the fix's reading, its objects
+        /// would part from it. Each is listed, and so are its objects still to convert.
         /// </summary>
         [Fact]
-        public void ALayerIdWithANumberOfThreeDigitsIsLeftAsItIs()
+        public void ALayerIdWithANumberTooLongIsLeftAsItIs()
         {
             var scene = new FixerScene();
             var top = scene.Add(Top);
             var two = scene.Add("_02_Phase_Two", top);
             var three = scene.Add("_03_Phase_Three", top);
-            scene.Add("Ph2_St02-123_IN_Wall", scene.Add("02_02-123_Wall_17-08-26", two));
+            scene.Add("Ph2_St02-1234_IN_Wall", scene.Add("02_02-1234_Wall_17-08-26", two));
             scene.Add("Ph2_St123_IN_Kerb-A", scene.Add("02_123_Kerbs_18-08-26", two));
-            scene.Add("Ph3_St06-123_IN_Post", scene.Add("06-123_Post_19-08-26", three));
+            scene.Add("Ph3_St06-012_IN_Post", scene.Add("06-012_Post_19-08-26", three));
             scene.Add("Ph3_St100-2_IN_Late", scene.Add("100-2_Late_Works_20-08-26", three));
 
             foreach (var current in new[] { scene.Plan(), scene.Plan() })
@@ -1413,23 +1415,54 @@ namespace Utilities.Tests
                 Print(current);
                 Assert.False(current.HasChanges());
                 Assert.Empty(current.Layers);
-                Assert.Equal("the convention writes each number of a layer ID with one or two digits (02_02-123); left as it is - rename it by hand",
-                    RowFor(current, "02_02-123_Wall_17-08-26", PhasingFixStatus.Check).WhatChanged);
-                Assert.Equal("the convention writes each number of a layer ID with one or two digits (06-123); left as it is - rename it by hand",
-                    RowFor(current, "06-123_Post_19-08-26", PhasingFixStatus.Check).WhatChanged);
-                Assert.Equal("the convention writes each number of a layer ID with one or two digits (100-2); left as it is - rename it by hand",
+                Assert.Equal(PhasingNameFixer.LongNumberText + " (02_02-1234); left as it is - rename it by hand",
+                    RowFor(current, "02_02-1234_Wall_17-08-26", PhasingFixStatus.Check).WhatChanged);
+                Assert.Equal(PhasingNameFixer.LongNumberText + " (06-012); left as it is - rename it by hand",
+                    RowFor(current, "06-012_Post_19-08-26", PhasingFixStatus.Check).WhatChanged);
+                Assert.Equal(PhasingNameFixer.LongNumberText + " (100-2); left as it is - rename it by hand",
                     RowFor(current, "100-2_Late_Works_20-08-26", PhasingFixStatus.Check).WhatChanged);
                 Assert.Equal("the Planner reads its ID as one number, stage 02, not 02_123 (the convention writes each number of a layer ID with one or two digits); "
                     + "left as it is - rename it by hand", RowFor(current, "02_123_Kerbs_18-08-26", PhasingFixStatus.Check).WhatChanged);
                 Assert.Equal("its tag writes the sub-stage the old way, but its layer is left as it is (see the layer's own row); correct the layer, then fix the names again to convert it",
-                    RowFor(current, "Ph2_St02-123_IN_Wall", PhasingFixStatus.Check).WhatChanged);
+                    RowFor(current, "Ph2_St02-1234_IN_Wall", PhasingFixStatus.Check).WhatChanged);
                 Assert.Equal("its name has a hyphen, but its layer is left as it is (see the layer's own row); correct the layer, then fix the names again to convert it",
                     RowFor(current, "Ph2_St123_IN_Kerb-A", PhasingFixStatus.Check).WhatChanged);
                 Assert.Equal(8, current.ToCheck());
             }
-            Assert.Null(PhasingNameFixer.ReadLayerId("02_02-123_Wall_17-08-26"));
+            Assert.Equal("the convention writes the phase and the stage of a layer ID with one or two digits, and a sub-stage up to 999", PhasingNameFixer.LongNumberText);
+            Assert.Null(PhasingNameFixer.ReadLayerId("02_02-1234_Wall_17-08-26"));
+            Assert.Null(PhasingNameFixer.ReadLayerId("02_02-012_Wall_17-08-26"));
             Assert.Null(PhasingNameFixer.ReadLayerId("02_123_Kerbs_18-08-26"));
-            Assert.Null(PhasingNameFixer.ReadLayerId("02_05.123_Wall_17-08-26"));
+            Assert.Null(PhasingNameFixer.ReadLayerId("02_05.1234_Wall_17-08-26"));
+        }
+
+        /// <summary>
+        /// A sub-stage of three digits, from 100 to 999, written an old way gets the underscore like any other: the Planner
+        /// reads "02_02_123_..." as sub-stage 123.
+        /// </summary>
+        [Fact]
+        public void AnOldSubStageOfThreeDigitsGetsTheUnderscore()
+        {
+            var scene = new FixerScene();
+            var top = scene.Add(Top);
+            var two = scene.Add("_02_Phase_Two", top);
+            var three = scene.Add("_03_Phase_Three", top);
+            scene.Add("Ph2_St02-123_IN_Wall", scene.Add("02_02-123_Wall_17-08-26", two));
+            scene.Add("Ph3_St06-123_IN_Post", scene.Add("06-123_Post_19-08-26", three));
+
+            var plan = scene.Plan();
+            Print(plan);
+            Assert.Equal("02_02_123_Wall_17-08-26", RowFor(plan, "02_02-123_Wall_17-08-26").CorrectedName);
+            Assert.Equal("Ph2_St02_123_IN_Wall", RowFor(plan, "Ph2_St02-123_IN_Wall").CorrectedName);
+            Assert.Equal("03_06_123_Post_19-08-26", RowFor(plan, "06-123_Post_19-08-26").CorrectedName);
+            Assert.Equal("Ph3_St06_123_IN_Post", RowFor(plan, "Ph3_St06-123_IN_Post").CorrectedName);
+            var planner = PlannerNaming.ParseLayerName("02_02_123_Wall_17-08-26");
+            Assert.Equal(new object[] { 2, 2, 123, "Wall" }, new object[] { planner.Phase, planner.Stage, planner.SubStage, planner.Name });
+            Assert.Equal(123, PhasingNameFixer.ReadLayerId("02_02-123_Wall_17-08-26").Split);
+            Assert.Equal(123, PhasingNameFixer.ReadLayerId("02_05.123_Wall_17-08-26").Split);
+
+            scene.Apply(plan);
+            Assert.Empty(scene.Plan().Rows);
         }
 
         /// <summary>
@@ -1469,9 +1502,9 @@ namespace Utilities.Tests
 
         /// <summary>
         /// Last line of defence: a corrected layer name that would not read back as the ID it was given, to the Planner and
-        /// to the fix, is not used, and the layer and its objects are left as they are and listed. A stage of a hundred
-        /// layers gives the hundredth split 100, which reads as part of its name. A stage the review gives of more than two
-        /// digits is not taken either.
+        /// to the fix, is not used, and the layer and its objects are left as they are and listed. A stage of a thousand
+        /// layers gives the thousandth split 1000, which reads as part of its name; the hundredth, split 100, reads back and
+        /// is used. A stage the review gives of more than two digits is not taken either.
         /// </summary>
         [Fact]
         public void ACorrectedLayerNameThatWouldNotReadBackIsNotUsed()
@@ -1479,23 +1512,26 @@ namespace Utilities.Tests
             var scene = new FixerScene();
             var group = scene.Add("_02_Phase_Two", scene.Add(Top));
             long last = 0;
-            for (int i = 1; i <= 100; i++)
+            for (int i = 1; i <= 1000; i++)
             {
-                var number = i.ToString("000", System.Globalization.CultureInfo.InvariantCulture);
+                var number = i.ToString("0000", System.Globalization.CultureInfo.InvariantCulture);
                 last = scene.Add("02_05_Layer_" + number + "_01-01-27", group);
                 scene.Add("Ph2_St05_IN_Item-" + number, last);
             }
 
             var plan = scene.Plan(new Dictionary<long, int> { { last, 100 } });
-            Assert.Equal(99, plan.Layers.Count);
-            Assert.Equal("02_05_99_Layer_099_01-01-27", RowFor(plan, "02_05_Layer_099_01-01-27").CorrectedName);
-            var check = RowFor(plan, "02_05_Layer_100_01-01-27", PhasingFixStatus.Check);
+            Assert.Equal(999, plan.Layers.Count);
+            Assert.Equal("02_05_99_Layer_0099_01-01-27", RowFor(plan, "02_05_Layer_0099_01-01-27").CorrectedName);
+            Assert.Equal("02_05_100_Layer_0100_01-01-27", RowFor(plan, "02_05_Layer_0100_01-01-27").CorrectedName);
+            Assert.Equal("Ph2_St05_100_IN_Item_0100", RowFor(plan, "Ph2_St05_IN_Item-0100").CorrectedName);
+            Assert.Equal("02_05_999_Layer_0999_01-01-27", RowFor(plan, "02_05_Layer_0999_01-01-27").CorrectedName);
+            var check = RowFor(plan, "02_05_Layer_1000_01-01-27", PhasingFixStatus.Check);
             Assert.Equal(last, check.NodeKey);
-            Assert.Equal("the corrected name 02_05_100_Layer_100_01-01-27 would not read back as 02_05_100, to the Planner (02_05) or to the fix; left as it is - rename it by hand",
+            Assert.Equal("the corrected name 02_05_1000_Layer_1000_01-01-27 would not read back as 02_05_1000, to the Planner (02_05) or to the fix; left as it is - rename it by hand",
                 check.WhatChanged);
-            Assert.DoesNotContain(plan.NodeRenames, r => r.Key == last || r.OldName == "Ph2_St05_IN_Item-100");
+            Assert.DoesNotContain(plan.NodeRenames, r => r.Key == last || r.OldName == "Ph2_St05_IN_Item-1000");
             Assert.Equal("its name has a hyphen, but its layer is left as it is (see the layer's own row); correct the layer, then fix the names again to convert it",
-                RowFor(plan, "Ph2_St05_IN_Item-100", PhasingFixStatus.Check).WhatChanged);
+                RowFor(plan, "Ph2_St05_IN_Item-1000", PhasingFixStatus.Check).WhatChanged);
         }
 
         [Fact]

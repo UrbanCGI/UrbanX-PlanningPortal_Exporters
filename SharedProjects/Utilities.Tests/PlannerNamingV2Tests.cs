@@ -40,16 +40,27 @@ namespace Utilities.Tests
         {
             foreach (var n in new[]
             {
-                "05_Retainment", "05", "1_Kerbs", "002_01_Kerbs", "02_100_Kerbs", "02__05_Kerbs", "02_05-2_Kerbs", "02_05.2_Kerbs", "02_05 Kerbs",
+                "05_Retainment", "05", "1_Kerbs", "002_01_Kerbs", "02_100_Kerbs", "100_05_2_Kerbs", "02__05_Kerbs", "02_05-2_Kerbs", "02_05.2_Kerbs", "02_05 Kerbs",
                 "2.4 High Hoarding", "_03_Cardington_St_Works", "Kerbs_02_05"
             })
             {
                 Assert.True(PlannerNaming.ParseLayerNameV2(n) == null, n);
             }
-            // a third number of three digits is no sub-stage: it starts the name
+            // a third number of three digits is a sub-stage, from 100 to 999, written as it reads
             var p = PlannerNaming.ParseLayerNameV2("02_05_123_Frame");
-            Assert.Equal(Id(2, 5), p.Id);
-            Assert.Equal("123_Frame", p.Name);
+            Assert.Equal(Id(2, 5, 123), p.Id);
+            Assert.Equal("Frame", p.Name);
+            Assert.Equal("02_05_123_Frame", p.Label);
+            var bare = PlannerNaming.ParseLayerNameV2("51_01_100");
+            Assert.Equal(Id(51, 1, 100), bare.Id);
+            Assert.Equal("51_01_100", bare.Label);
+            // one starting with 0 (a copy number), or of four digits, is not: it starts the name
+            var copy = PlannerNaming.ParseLayerNameV2("02_05_012_Frame");
+            Assert.Equal(Id(2, 5), copy.Id);
+            Assert.Equal("012_Frame", copy.Name);
+            var four = PlannerNaming.ParseLayerNameV2("02_05_1000_Frame");
+            Assert.Equal(Id(2, 5), four.Id);
+            Assert.Equal("1000_Frame", four.Name);
         }
 
         [Fact]
@@ -61,6 +72,7 @@ namespace Utilities.Tests
                 new[] { "3_3  Kerbs North", "03_03_Kerbs_North" },
                 new[] { "03_03_2 Kerbs", "03_03_2_Kerbs" },
                 new[] { "03_09_24 Hour Closure", "03_09_24_Hour_Closure" },
+                new[] { "02_05_123 Frame", "02_05_123_Frame" },
                 new[] { "03_03_2 Kerbs (1)", "03_03_2_Kerbs" }
             })
             {
@@ -72,11 +84,11 @@ namespace Utilities.Tests
             Assert.Equal(Id(2, 1), kerbs.Id);
             Assert.Equal("Kerbs North", kerbs.Name);
             Assert.Equal(new[] { "space" }, Codes(kerbs.Issues));
-            var frame = PlannerNaming.ParseLayerNameV2("02_05_123 Frame");
+            var frame = PlannerNaming.ParseLayerNameV2("02_05_012 Frame");
             Assert.Equal(Id(2, 5), frame.Id);
-            Assert.Equal("123 Frame", frame.Name);
+            Assert.Equal("012 Frame", frame.Name);
             Assert.Equal(new[] { "space" }, Codes(frame.Issues));
-            foreach (var n in new[] { "02_01_Kerbs North", "02_05_123 Frame", "05 Retainment", "02_05-2 Kerbs", "Kerbs 02_05", "02_05_Kerbs" })
+            foreach (var n in new[] { "02_01_Kerbs North", "02_05_012 Frame", "05 Retainment", "02_05-2 Kerbs", "Kerbs 02_05", "02_05_Kerbs" })
             {
                 Assert.True(PlannerNaming.LayerNameSpacedAfterId(n) == null, n);
             }
@@ -340,10 +352,17 @@ namespace Utilities.Tests
         [Fact]
         public void IllegalV2_ATypeWordFollowedByDigitsThatAreNotALayerId()
         {
-            foreach (var n in new[] { "X_RM_1", "X_RM001", "X_RM_06_05_002", "X_RM_06_05_2_3" })
+            foreach (var n in new[] { "X_RM_1", "X_RM001", "X_RM_06_05_002", "X_RM_06_05_2_3", "X_RM_06_05_1000" })
             {
                 Assert.Equal(Said(null, null, null, null, n, "not-an-id"), Reads(n));
             }
+        }
+
+        [Fact]
+        public void ATrailingTagNamesALayerWhoseSubStageHasThreeDigits()
+        {
+            Assert.Equal(Said("new", "Install", "Dismantle", "51_01_100", "Deck"), Reads("IN_Deck_RM_51_01_100"));
+            Assert.Equal(Said("new", null, "Install", "51_01_107", "Deck"), Reads("Deck_IN_51_01_107"));
         }
 
         [Fact]

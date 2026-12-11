@@ -62,13 +62,13 @@ carries only the helper, so to the Planner the helper is the layer. A layer's ob
 | Rule | Detail |
 | --- | --- |
 | Form | `<ID>_<Name>`, for example `02_01_4_Construction_of_Phase1_TM` |
-| ID | Two numbers (phase, stage) or three (phase, stage, sub-stage). Each number has one or two digits, with single underscores between them. |
+| ID | Two numbers (phase, stage) or three (phase, stage, sub-stage), with single underscores between them. The phase and the stage have one or two digits. The sub-stage has one or two, or three from 100 to 999 (`51_01_100`), so a stage can hold more than 99 layers. Three digits starting with 0 (`002`) are never a sub-stage: 3ds Max writes copy numbers that way. |
 | Same ID | `6_5_2` and `06_05_2` are the same layer. `06_05` and `06_05_2` are not. The tools always write the ID the current way: two-digit phase and stage, then the sub-stage. |
 | Name | At least one character, with no spaces (use underscores). Hyphens are fine: Unreal's Datasmith import leaves layer names alone. |
 | Helper | Exactly the layer's name. |
 | Dates and TBC | Never in the name. The Planner holds every date. |
 | One ID, one layer | No two layers share an ID, across all of a project's working models. |
-| Trap | After a two-number ID, a name must not start with one or two digits and an underscore. `02_05_3_Storey_Frame` reads as layer `02_05_3` named `Storey_Frame`. |
+| Trap | After a two-number ID, a name must not start with a number a sub-stage can be (one or two digits, or 100 to 999) and an underscore. `02_05_3_Storey_Frame` reads as layer `02_05_3` named `Storey_Frame`, and `02_05_100_Year_Flood` as layer `02_05_100` named `Year_Flood`. |
 | One number | `05_Retainment` is not a layer on the new names. The Planner does not schedule the tagged objects under it. |
 | Unchanged | Phase groups, `_<n>_<Name>` (`_02_Phase1_TM`), and the phasing roots: every top-level helper with "phasing" in its name that reads as neither a phase group nor a layer, each on the Max layer of exactly its name. A scene may hold several, one per area of the schedule (section 3.8). |
 
