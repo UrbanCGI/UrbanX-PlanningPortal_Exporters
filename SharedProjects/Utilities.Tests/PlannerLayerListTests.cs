@@ -184,6 +184,32 @@ namespace Utilities.Tests
         }
 
         [Fact]
+        public void AStagesHundredthLayerAndThoseAfterItAreLayersOfTheirOwn()
+        {
+            // A sub-stage runs to 999: 51_01_100 is not 51_01 named "100_...", so the layers after it share no ID with it.
+            var list = TestCsv.List(
+                TestCsv.Row("g", null, "_51_Northbound_Bridge"),
+                TestCsv.Row("s", "g", "51_01_Deck", "Layer"),
+                TestCsv.Row("l99", "g", "51_01_99_Span_99", "Layer"),
+                TestCsv.Row("l100", "g", "51_01_100_Span_100", "Layer"),
+                TestCsv.Row("l101", "g", "51_01_101_Span_101", "Layer"),
+                TestCsv.Row("l107", "g", "51_01_107_Span_107", "Layer"),
+                TestCsv.Row("again", "g", "51_01_100_Span_100_again", "Layer"));
+            foreach (var row in list.Rows.Take(6))
+            {
+                Assert.Empty(row.Problems);
+            }
+            Assert.Equal(new PlannerLayerIdKey(51, 1, 100), list.Rows[3].IdKey);
+            Assert.Equal(new PlannerLayerIdKey(51, 1, 107), list.Rows[5].IdKey);
+            Assert.Equal("line 5 has the same layer ID, 51_01_100 (no two layers may share an ID: give one of the folders another ID in the Planner)", list.Rows[6].Problems.Single());
+            Assert.Equal(1, list.RowsWithProblems);
+            Assert.Equal(new PlannerLayerIdKey(51, 1, 100), PlannerLayerIdKey.FromText("51_01_100"));
+            Assert.Equal("51_01_100", PlannerLayerIdKey.FromText("51_1_100").ToString());
+            Assert.Null(PlannerLayerIdKey.FromText("51_01_012"));
+            Assert.Null(PlannerLayerIdKey.FromText("51_01_1000"));
+        }
+
+        [Fact]
         public void RowsUnderARowWithAProblemCannotBeBuiltEither()
         {
             var list = TestCsv.List(

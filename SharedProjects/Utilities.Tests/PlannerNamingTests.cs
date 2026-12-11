@@ -500,7 +500,12 @@ namespace Utilities.Tests
         public void LayerName_ASubStageIsOneOrTwoDigitsFollowedByAnUnderscoreASpaceOrTheEnd()
         {
             AssertLayer("02_01_12_X", 2, 1, 12, "X", null);
-            AssertLayer("02_01_123_X", 2, 1, null, "123_X", null);                     // three digits are no sub-stage
+            AssertLayer("02_01_123_X", 2, 1, 123, "X", null);                          // three digits are a sub-stage, from 100 to 999
+            AssertLayer("51_01_100_Deck", 51, 1, 100, "Deck", null);
+            AssertLayer("51_01_999_Deck", 51, 1, 999, "Deck", null);
+            AssertLayer("51 01 100 Deck", 51, 1, 100, "Deck", null);                   // spaces, as the older names write it
+            AssertLayer("02_01_012_X", 2, 1, null, "012_X", null);                     // three starting with 0 are not (a copy number)
+            AssertLayer("02_01_1000_X", 2, 1, null, "1000_X", null);                   // nor are four digits
             AssertLayer("02_01_100mm_Kerb_09-02-27", 2, 1, null, "100mm_Kerb", "2027-02-09");
             AssertLayer("02_01_2.4 High Hoarding_18-09-26", 2, 1, null, "2.4 High Hoarding", "2026-09-18"); // a dimension
             Assert.False(PlannerNaming.ParseLayerName("02_01_2.4 High Hoarding_18-09-26").Legacy);

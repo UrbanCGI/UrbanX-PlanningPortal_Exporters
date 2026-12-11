@@ -67,7 +67,7 @@ namespace Utilities.Planner
         private static readonly Regex OneNumberLayer = new Regex(@"^([0-9]+)[_ ]+(" + NotLineEnd + @"+)\z", Options);
         // A layer ID of two or three numbers with a space somewhere an underscore belongs, as the Planner's old reader takes it
         // ("02_07 Duct Works_19-10-26", "02_07 3_Kerbs"): phase, stage, sub-stage, then the rest.
-        private static readonly Regex SpacedLayer = new Regex(@"^([0-9]{1,2})[_ ]+([0-9]{1,2})(?:[_ ]+([0-9]{1,2}))?[_ ]+(" + NotLineEnd + @"+)\z", Options);
+        private static readonly Regex SpacedLayer = new Regex(@"^([0-9]{1,2})[_ ]+([0-9]{1,2})(?:[_ ]+(" + PlannerNaming.LayerSubPattern + @"))?[_ ]+(" + NotLineEnd + @"+)\z", Options);
         // The old trailing tag, as the Planner's old reader finds it: pinned to the end, or before a note.
         private static readonly Regex OldTrail = PlannerNaming.Trail;
         // A type word with its underscore starting a name: a leading tag on the new names, or, at the start of an own name
@@ -2510,10 +2510,11 @@ namespace Utilities.Planner
             return target;
         }
 
-        // The ID an old tag writes, as a layer ID: null when a number has more than two digits.
+        // The ID an old tag writes, as a layer ID: null when the phase or the stage has more than two digits, or the
+        // sub-stage is past 999.
         private static PlannerLayerIdKey WritableId(Tag tag)
         {
-            if (tag.Phase < 0 || tag.Phase > 99 || tag.Stage > 99 || (tag.SubStage.HasValue && tag.SubStage.Value > 99))
+            if (tag.Phase < 0 || tag.Phase > 99 || tag.Stage > 99 || (tag.SubStage.HasValue && tag.SubStage.Value > PlannerNaming.MaxSubStage))
             {
                 return null;
             }

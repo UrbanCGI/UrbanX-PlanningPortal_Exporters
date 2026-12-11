@@ -155,7 +155,7 @@ namespace Max2Babylon
             // when ticked; a group has its phase only. It starts on the phase of the group Under starts on.
             SetUpNumber(phase, 0, 99, PhaseOf(UnderLayer) ?? 1);
             SetUpNumber(stage, 0, 99, 1);
-            SetUpNumber(sub, 1, 99, 1);
+            SetUpNumber(sub, 1, 999, 1);
             phase.ValueChanged += (s, e) => UpdateName(false);
             stage.ValueChanged += (s, e) => UpdateName(false);
             sub.ValueChanged += (s, e) => UpdateName(false);

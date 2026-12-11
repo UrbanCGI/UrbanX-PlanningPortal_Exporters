@@ -458,7 +458,7 @@ namespace Utilities.Planner
                         : "the tags of stage " + stageText + " of the objects directly in the layer carry phases "
                           + Joined(read.One.Phases.Select(p => p.ToString(CultureInfo.InvariantCulture)).ToList());
                 case PhasingNameFixer.LayerLeft.LongNumber:
-                    return "the convention writes each number of a layer ID with one or two digits";
+                    return PhasingNameFixer.LongNumberText;
                 default:
                     return "the Planner reads its ID as " + PhasingNameFixer.PlannerIdText(read.Planner);
             }
@@ -1128,10 +1128,10 @@ namespace Utilities.Planner
             {
                 var parsed = datedGroups[name];
                 var written = OneNumberId.Match(name);
-                if (written.Success && (written.Groups[1].Length > 2 || written.Groups[2].Length > 2))
+                if (written.Success && (written.Groups[1].Length > 2 || PhasingNameFixer.LongSplit(written.Groups[2].Value)))
                 {
                     Add(report, NamingSeverity.Warning, name, string.Format(CultureInfo.InvariantCulture,
-                        "Group '{0}' is one number with a sub-stage written the old way ({1}), and the convention writes each number of a layer ID with one or two digits: rename it by hand, with its phase in front and a sub-stage of one or two digits (<phase>_{2:00}_<m>_<name>).",
+                        "Group '{0}' is one number with a sub-stage written the old way ({1}), but " + PhasingNameFixer.LongNumberText + ": rename it by hand, with its phase in front (<phase>_{2:00}_<m>_<name>).",
                         name, parsed.Order, parsed.Stage));
                     continue;
                 }
