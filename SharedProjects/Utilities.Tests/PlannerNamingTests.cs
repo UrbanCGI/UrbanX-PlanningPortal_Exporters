@@ -651,8 +651,10 @@ namespace Utilities.Tests
             AssertStageOnly("01_004_Kerbs", 1, null);
             AssertStageOnly("01_123_Kerbs", 1, null);
             AssertStageOnly("2026_01_Kerbs", 2026, null);
-            // The second number must stand alone.
-            AssertStageOnly("01_04x_Kerbs", 1, null);
+            // The second number must stand alone, or wear its one letter (PlannerLayerIdLettersTests): "01_04x_Kerbs" is
+            // phase 1, stage 4x now.
+            AssertStageOnly("01_04xy_Kerbs", 1, null);
+            Assert.Equal("01_04x", PlannerNaming.FolderLayerId("01_04x_Kerbs").ToString());
             AssertStageOnly("01_04-_Kerbs", 1, null);
             AssertStageOnly("01_04.x_Kerbs", 1, null);
             // A stage with a full stop only before an underscore or the end, as a dotted first number: a measurement

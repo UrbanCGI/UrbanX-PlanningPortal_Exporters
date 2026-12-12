@@ -584,7 +584,8 @@ namespace Utilities.Planner
         /// <summary>A layer name (it starts with an ID) or a phase group's (_&lt;n&gt;_&lt;name&gt;).</summary>
         public static bool ReadsAsPhasingName(string name)
         {
-            return name != null && (PhaseGroup.IsMatch(name) || PlannerNaming.ParseLayerName(name) != null);
+            // (A phase group's number may wear a letter, "_51a_...": PhasingNameFixer.PhaseGroupKey.)
+            return name != null && (PhaseGroup.IsMatch(name) || PhasingNameFixer.PhaseGroupKey(name) != null || PlannerNaming.ParseLayerName(name) != null);
         }
 
         private static bool Contains(string text, string part)

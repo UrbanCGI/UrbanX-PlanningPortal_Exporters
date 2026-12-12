@@ -95,6 +95,13 @@ namespace Utilities.Planner
         /// hyphen or a full stop ("06-1" gives 1, "02_01-2_..." gives 2), or null: the group covers its whole stage.
         /// </summary>
         public int? SubStage;
+        /// <summary>
+        /// The small letter each number of a two- or three-number ID wears ("51a_01c_12d_..." gives "a", "c" and "d"); empty
+        /// when it wears none. The older, looser spellings and a one-number name know no letters.
+        /// </summary>
+        public string PhaseLetter = string.Empty;
+        public string StageLetter = string.Empty;
+        public string SubLetter = string.Empty;
         /// <summary>The activity name with the ID (one, two or three numbers), dates and TBC stripped ("Retainment" for "01_04_2_Retainment_...").</summary>
         public string Name;
         /// <summary>"&lt;order&gt;_&lt;the rest&gt;" with dates and TBC stripped ("01_04_2_Retainment"): the stable label the Planner groups by.</summary>
@@ -116,6 +123,14 @@ namespace Utilities.Planner
 
         /// <summary>The sub-stage is written an old way (<see cref="LegacyForm"/>).</summary>
         public bool Legacy { get { return LegacyForm != PlannerLegacyForm.None; } }
+        /// <summary>A number of the ID wears a letter.</summary>
+        public bool HasLetter { get { return PhaseLetter.Length > 0 || StageLetter.Length > 0 || SubLetter.Length > 0; } }
+
+        /// <summary>The name's ID as a key, each number with its letter; a one-number name's has no phase.</summary>
+        public PlannerLayerIdKey ToId()
+        {
+            return new PlannerLayerIdKey(Phase, PhaseLetter, Stage, StageLetter, SubStage, SubLetter);
+        }
     }
 
     // -------------------------------------------------------------------------------------------------------------
@@ -356,13 +371,50 @@ namespace Utilities.Planner
         // and LAYER_ID_TEXT_PATTERN): the phase and the stage have one or two digits; the sub-stage one or two, or three
         // that do not start with 0 (100 to 999), so a stage can hold more than 99 layers and a copy number 3ds Max writes
         // ("_002") is still no sub-stage.
-        private const string LayerNumberPattern = "[0-9]{1,2}";
+        //
+        // Each number may wear ONE letter, a to z, straight after its digits: "51a_01c_12d". A letter is small: a capital
+        // reads as the small one and is never written. A lettered number comes after the plain one and before the next:
+        // 51, 51a, 51b, 52. Only people type letters; nothing the Planner numbers by itself has one. The Planner's
+        // LAYER_LETTER_PATTERN.
+        private const string LayerLetterPattern = "[A-Za-z]?";
+        /// <summary>
+        /// Words that are never a number of a layer ID, in any capitals: without the list, a layer "51_01_3D_Survey" would be
+        /// sub-stage 3d of stage 01 named "Survey", and it is layer 51_01 named "3D_Survey". One fixed list, the same in the
+        /// Planner (its LAYER_ID_IGNORED_WORDS); a word is added with a release of both. So sub-stages 2d, 3d and 4d cannot be
+        /// used (a sub-stage is written without a leading zero), while phase or stage "03d" can.
+        /// </summary>
+        public static readonly IReadOnlyList<string> IgnoredIdWords = new[] { "2D", "3D", "4D" };
+        // Not at a listed word: one followed by another digit or letter is no word ("3Days"). The Planner's NOT_IGNORED_WORD.
+        private static readonly string NotIgnoredWord = "(?!(?:" + string.Join("|", IgnoredIdWords.Select(AnyCapitals).ToArray()) + ")(?![0-9A-Za-z]))";
+        private static readonly string LayerNumberPattern = "(?:" + NotIgnoredWord + "[0-9]{1,2}" + LayerLetterPattern + ")";
+        /// <summary>
+        /// A sub-stage's digits alone, with no letter: for the readers of the older, looser spellings (spaces or runs of
+        /// underscores between the numbers, a one-number layer), which know no letters.
+        /// </summary>
+        internal const string LayerSubDigitsPattern = "(?:[0-9]{1,2}|[1-9][0-9]{2})";
         /// <summary>A layer ID's sub-stage.</summary>
-        internal const string LayerSubPattern = "(?:[0-9]{1,2}|[1-9][0-9]{2})";
-        /// <summary>A two- or three-number layer ID ("06_05", "06_05_2", "51_01_100"), its numbers captured: phase, stage, sub-stage.</summary>
-        internal const string LayerIdPattern = "(" + LayerNumberPattern + ")_(" + LayerNumberPattern + ")(?:_(" + LayerSubPattern + "))?";
+        internal static readonly string LayerSubPattern = "(?:" + NotIgnoredWord + LayerSubDigitsPattern + LayerLetterPattern + ")";
+        /// <summary>
+        /// A two- or three-number layer ID ("06_05", "06_05_2", "51_01_100", "51a_01c_12d"), its numbers captured as written,
+        /// each with its letter: phase, stage, sub-stage.
+        /// </summary>
+        internal static readonly string LayerIdPattern = "(" + LayerNumberPattern + ")_(" + LayerNumberPattern + ")(?:_(" + LayerSubPattern + "))?";
         /// <summary>The same ID with nothing captured.</summary>
-        internal const string LayerIdTextPattern = LayerNumberPattern + "_" + LayerNumberPattern + "(?:_" + LayerSubPattern + ")?";
+        internal static readonly string LayerIdTextPattern = LayerNumberPattern + "_" + LayerNumberPattern + "(?:_" + LayerSubPattern + ")?";
+
+        // A word in any capitals, as pattern text: "3D" gives "3[Dd]" (the Planner's anyCapitals).
+        private static string AnyCapitals(string word)
+        {
+            return string.Concat(word.Select(c => (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+                ? "[" + char.ToUpperInvariant(c) + char.ToLowerInvariant(c) + "]"
+                : c.ToString()).ToArray());
+        }
+
+        /// <summary>Is the text a listed word (<see cref="IgnoredIdWords"/>), in any capitals: "3D", "2d"?</summary>
+        public static bool IsIgnoredIdWord(string text)
+        {
+            return IgnoredIdWords.Any(w => string.Equals(w, text, StringComparison.OrdinalIgnoreCase));
+        }
         /// <summary>The largest sub-stage a layer ID holds.</summary>
         internal const int MaxSubStage = 999;
 
@@ -389,11 +441,15 @@ namespace Utilities.Planner
         private static readonly Regex LayerPhase = new Regex(@"^[0-9]{1,2}\z", Options);
         // The rest of the ID, at the start of what follows the first number and its separators: the stage, one or two
         // digits, then the sub-stage after underscores or spaces, one or two digits or three not starting with 0
-        // (LayerSubPattern), or the old one after a hyphen, each followed by an underscore, a space or the end; or the older full stop sub-stage, followed by an underscore or the
+        // (LayerSubDigitsPattern: these looser spellings know no letters), or the old one after a hyphen, each followed by an underscore, a space or the end; or the older full stop sub-stage, followed by an underscore or the
         // end (as a dotted order). The last number of the ID is never followed by a hyphen, so a date is never part of
         // it: "02_01_17-08-26_Kerbs" is stage 1 (after "01_17" comes a hyphen), "01_18-09-26_Kerbs" has no stage at all
         // (after "18-09" comes a hyphen too). The Planner's LAYER_STAGE.
-        private static readonly Regex LayerStage = new Regex(@"^[0-9]{1,2}(?:[_ ]+" + LayerSubPattern + @"|-[0-9]+)?(?=[_ ]|\z)|^[0-9]{1,2}\.[0-9]+(?=_|\z)", Options);
+        private static readonly Regex LayerStage = new Regex(@"^[0-9]{1,2}(?:[_ ]+" + LayerSubDigitsPattern + @"|-[0-9]+)?(?=[_ ]|\z)|^[0-9]{1,2}\.[0-9]+(?=_|\z)", Options);
+        // A two- or three-number ID as the new names write one (LayerIdPattern: single underscores), then an underscore, a
+        // space or the end: what ParseLayerName reads first when any of its numbers wears a letter. The Planner's LETTERED_ID.
+        private static readonly Regex LetteredId = new Regex("^" + LayerIdPattern + @"(?=[_ ]|\z)", Options);
+        private static readonly Regex AnyLetter = new Regex("[A-Za-z]", Options);
         // A stage token: the stage digits, then an optional sub-stage after an underscore (objects; groups also after
         // several, or spaces) or the old "-" or ".".
         private static readonly Regex StageNumber = new Regex(@"^([0-9]+)(?:(?:[_ ]+|[.-])([0-9]+))?", Options);
@@ -438,21 +494,35 @@ namespace Utilities.Planner
                 return null;
             }
             var s = DuplicateSuffix.Replace(raw, string.Empty, 1).Trim(JavaScriptSpaceChars);
-            var orderMatch = Order.Match(s);
-            if (!orderMatch.Success)
+            // An ID wearing a letter ("51a_01c_12d_...") is read first, as the new names write one: the forms below know no
+            // letters.
+            var letteredMatch = LetteredId.Match(s);
+            var withLetter = letteredMatch.Success && AnyLetter.IsMatch(letteredMatch.Value)
+                ? LayerIdOf(letteredMatch.Groups[1].Value, letteredMatch.Groups[2].Value, letteredMatch.Groups[3])
+                : null;
+            var orderMatch = withLetter != null ? Match.Empty : Order.Match(s);
+            if (withLetter == null && !orderMatch.Success)
             {
                 return null;
             }
-            var order = orderMatch.Groups[1].Success ? orderMatch.Groups[1].Value : orderMatch.Groups[2].Value;
-            var rest = s.Substring(orderMatch.Length);
+            var order = withLetter != null ? letteredMatch.Groups[1].Value : orderMatch.Groups[1].Success ? orderMatch.Groups[1].Value : orderMatch.Groups[2].Value;
+            var rest = withLetter != null ? s.Substring(order.Length + 1) : s.Substring(orderMatch.Length);
             // Two or three numbers: the first is the phase, then the stage and its sub-stage (LayerStage); one number is the
             // stage, in the phase its objects carry.
-            var stageMatch = orderMatch.Groups[1].Success && LayerPhase.IsMatch(order) ? LayerStage.Match(rest) : Match.Empty;
-            int? phase = stageMatch.Success ? ParseDigits(order) : (int?)null;
-            var stageToken = stageMatch.Success ? stageMatch.Value : order;
+            var stageMatch = withLetter == null && orderMatch.Groups[1].Success && LayerPhase.IsMatch(order) ? LayerStage.Match(rest) : Match.Empty;
+            int? phase = withLetter != null ? withLetter.Phase : stageMatch.Success ? ParseDigits(order) : (int?)null;
+            var stageToken = withLetter != null ? letteredMatch.Value.Substring(order.Length + 1) : stageMatch.Success ? stageMatch.Value : order;
             int stage;
             int? subStage;
-            ParseStageNumber(stageToken, out stage, out subStage);
+            if (withLetter != null)
+            {
+                stage = withLetter.Stage;
+                subStage = withLetter.SubStage;
+            }
+            else
+            {
+                ParseStageNumber(stageToken, out stage, out subStage);
+            }
             var issues = new List<string>();
 
             // Dates are pinned to the end by convention, so the LAST two date tokens are the range; anything
@@ -525,6 +595,9 @@ namespace Utilities.Planner
                 Phase = phase,
                 Stage = stage,
                 SubStage = subStage,
+                PhaseLetter = withLetter != null ? withLetter.PhaseLetter : string.Empty,
+                StageLetter = withLetter != null ? withLetter.StageLetter : string.Empty,
+                SubLetter = withLetter != null ? withLetter.SubLetter : string.Empty,
                 Name = name,
                 Label = afterOrder.Length > 0 ? order + "_" + afterOrder : order,
                 Tbc = tbc || !start.HasValue || issues.Count > 0,
@@ -583,6 +656,20 @@ namespace Utilities.Planner
         public static bool SameStage(int stageA, int? subStageA, int stageB, int? subStageB)
         {
             return stageA == stageB && (!subStageA.HasValue || !subStageB.HasValue || subStageA.Value == subStageB.Value);
+        }
+
+        /// <summary>
+        /// Do the stages of two layer IDs name the same work, their phases aside? As <see cref="SameStage(int, int?, int, int?)"/>,
+        /// each number with the letter it wears: a lettered stage is another stage, and so is a lettered sub-stage, while a
+        /// whole stage still covers its sub-stages ("01c" covers "01c_2a"). The Planner's sameStage.
+        /// </summary>
+        public static bool SameStage(PlannerLayerIdKey a, PlannerLayerIdKey b)
+        {
+            if (a.Stage != b.Stage || a.StageLetter != b.StageLetter)
+            {
+                return false;
+            }
+            return !a.SubStage.HasValue || !b.SubStage.HasValue || (a.SubStage.Value == b.SubStage.Value && a.SubLetter == b.SubLetter);
         }
 
         /// <summary>"St05", or "St05_1" - a stage as the convention writes it, with two digits.</summary>
@@ -754,21 +841,76 @@ namespace Utilities.Planner
         /// The key two layer IDs share when they name the same layer: the phase, stage and sub-stage as numbers, a missing
         /// sub-stage apart from 0. "6_5_2" and "06_05_2" are one layer; "06_05" and "06_05_2" are not, and nor are "06_05"
         /// and "06_05_0". A folder's ID is read from its name with <see cref="ParseLayerName"/> and keyed the same way,
-        /// never by comparing text prefixes. The Planner's layerIdKey.
+        /// never by comparing text prefixes. A number's letter is part of it: "51a_01" and "51_01" are two layers. The
+        /// Planner's layerIdKey.
         /// </summary>
         public static string LayerIdKey(PlannerLayerIdKey id)
         {
-            var phase = PhaseOf(id).ToString(CultureInfo.InvariantCulture);
-            var stage = id.Stage.ToString(CultureInfo.InvariantCulture);
-            return id.SubStage.HasValue ? phase + "_" + stage + "_" + id.SubStage.Value.ToString(CultureInfo.InvariantCulture) : phase + "_" + stage;
+            var head = PhaseOf(id).ToString(CultureInfo.InvariantCulture) + id.PhaseLetter + "_" + id.Stage.ToString(CultureInfo.InvariantCulture) + id.StageLetter;
+            return id.SubStage.HasValue ? head + "_" + id.SubStage.Value.ToString(CultureInfo.InvariantCulture) + id.SubLetter : head;
         }
 
-        /// <summary>The ID written the current way: two-digit phase and stage, then any sub-stage after an underscore ("06_05_2", "03_09").</summary>
+        /// <summary>
+        /// The ID written the current way: two-digit phase and stage, then any sub-stage after an underscore ("06_05_2",
+        /// "03_09"), each number's letter straight after it, small ("51a_01c_12d"). The Planner's layerIdText.
+        /// </summary>
         public static string LayerIdText(PlannerLayerIdKey id)
         {
-            var stage = id.Stage.ToString("00", CultureInfo.InvariantCulture);
-            return PhaseOf(id).ToString("00", CultureInfo.InvariantCulture) + "_"
-                + (id.SubStage.HasValue ? stage + "_" + id.SubStage.Value.ToString(CultureInfo.InvariantCulture) : stage);
+            var stage = id.Stage.ToString("00", CultureInfo.InvariantCulture) + id.StageLetter;
+            return PhaseOf(id).ToString("00", CultureInfo.InvariantCulture) + id.PhaseLetter + "_"
+                + (id.SubStage.HasValue ? stage + "_" + id.SubStage.Value.ToString(CultureInfo.InvariantCulture) + id.SubLetter : stage);
+        }
+
+        /// <summary>
+        /// A layer's phase as its phase group's name writes it: the number with its letter ("51a"), or the number alone. A
+        /// lettered phase is a phase of its own, after the plain one: its layers go in a group of their own ("_51a_..." after
+        /// "_51_..."). The Planner's phaseText.
+        /// </summary>
+        public static string PhaseText(PlannerLayerIdKey id)
+        {
+            return PhaseText(PhaseOf(id), id.PhaseLetter);
+        }
+
+        /// <summary>A phase number with the letter it wears, if any: "51a", "6".</summary>
+        public static string PhaseText(int phase, string letter)
+        {
+            return phase.ToString(CultureInfo.InvariantCulture) + (letter ?? string.Empty);
+        }
+
+        /// <summary>Do two IDs name one phase: the same number, wearing the same letter or none? The Planner's samePhase.</summary>
+        public static bool SamePhase(PlannerLayerIdKey a, PlannerLayerIdKey b)
+        {
+            return a.Phase == b.Phase && a.PhaseLetter == b.PhaseLetter;
+        }
+
+        /// <summary>
+        /// A layer's stage as a whole: its ID without the sub-stage ("51a_01c_12d" gives "51a_01c"), which names every layer of
+        /// that stage. The Planner's wholeStage.
+        /// </summary>
+        public static PlannerLayerIdKey WholeStage(PlannerLayerIdKey id)
+        {
+            return new PlannerLayerIdKey(id.Phase, id.PhaseLetter, id.Stage, id.StageLetter, null, null);
+        }
+
+        /// <summary>
+        /// A number of a layer ID as it is written ("51a", "07", "12D"): the number, and its letter made small (empty when it
+        /// wears none). The Planner's numberAndLetter.
+        /// </summary>
+        internal static int NumberAndLetter(string token, out string letter)
+        {
+            int digits = 0;
+            while (digits < token.Length && token[digits] >= '0' && token[digits] <= '9')
+            {
+                digits++;
+            }
+            letter = token.Substring(digits).ToLowerInvariant();
+            return ParseDigits(token.Substring(0, digits));
+        }
+
+        // A letter's place after its plain number: none 0, a 1, ... z 26 (the Planner's letterRank).
+        private static int LetterRank(string letter)
+        {
+            return string.IsNullOrEmpty(letter) ? 0 : letter[0] - 96;
         }
 
         // A layer ID has a phase on the new names (the Planner's LayerId cannot be without one).
@@ -781,22 +923,37 @@ namespace Utilities.Planner
             return id.Phase.Value;
         }
 
-        // The ID the regex groups of a two- or three-number ID spell; no sub-stage when that group did not match.
-        private static PlannerLayerIdKey LayerIdOf(string phase, string stage, Group subStage)
+        // The ID the regex groups of a two- or three-number ID spell, each number as written with its letter ("51A", "01c",
+        // "12"); no sub-stage when that group did not match. A capital letter reads as the small one. The Planner's layerIdOf.
+        internal static PlannerLayerIdKey LayerIdOf(string phase, string stage, Group subStage)
         {
-            return new PlannerLayerIdKey(ParseDigits(phase), ParseDigits(stage), subStage != null && subStage.Success ? ParseDigits(subStage.Value) : (int?)null);
+            string phaseLetter, stageLetter, subLetter = string.Empty;
+            int p = NumberAndLetter(phase, out phaseLetter);
+            int s = NumberAndLetter(stage, out stageLetter);
+            int? u = subStage != null && subStage.Success ? NumberAndLetter(subStage.Value, out subLetter) : (int?)null;
+            return new PlannerLayerIdKey(p, phaseLetter, s, stageLetter, u, subLetter);
         }
 
-        // The Planner's phaseStageRank: one number the Gantt's phase / stage sort can rank by, phases first, then stages and
-        // sub-stages in order (3 < 3_1 < 3_2 < 3_10 < 4). Worked out in doubles, as JavaScript does.
-        private static double PhaseStageRank(PlannerLayerIdKey id)
+        // The Planner's stageRank: a number that sorts stages the way the convention reads them, 3 < 3_1 < 3_2 < 3_10 < 3a < 4,
+        // a lettered number after its plain one (3_2 < 3_2a < 3_3). Only for comparing: the whole part holds the stage and
+        // its letter, the rest the sub-stage and its letter (up to 999z).
+        private static double StageRank(PlannerLayerIdKey id)
         {
-            return (double)PhaseOf(id) * 10000 + (id.Stage + (id.SubStage ?? 0) / 1000.0);
+            return (double)id.Stage * 27 + LetterRank(id.StageLetter) + ((double)(id.SubStage ?? 0) * 27 + LetterRank(id.SubLetter)) / 100000;
+        }
+
+        // The Planner's phaseStageRank: one number the Gantt's phase / stage sort can rank by, phases first (51 < 51a < 52),
+        // then stages and sub-stages in order. Only for comparing. Worked out in doubles, as JavaScript does.
+        internal static double PhaseStageRank(PlannerLayerIdKey id)
+        {
+            return ((double)PhaseOf(id) * 27 + LetterRank(id.PhaseLetter)) * 10000 + StageRank(id);
         }
 
         /// <summary>
         /// Two layer IDs in the order their numbers give ("02_02_1" &lt; "02_02_3" &lt; "02_02_10" &lt; "02_03"), a missing
-        /// sub-stage first. Sort with a stable sort (OrderBy), as JavaScript's sort is. The Planner's compareLayerIds.
+        /// sub-stage first, a lettered number after its plain one and before the next ("51_01" &lt; "51_01_1" &lt; "51_01_1a"
+        /// &lt; "51_01_2" &lt; "51_01a" &lt; "51_02" &lt; "51a_01" &lt; "52_01"). Sort with a stable sort (OrderBy), as
+        /// JavaScript's sort is. The Planner's compareLayerIds.
         /// </summary>
         public static int CompareLayerIds(PlannerLayerIdKey a, PlannerLayerIdKey b)
         {
@@ -816,7 +973,7 @@ namespace Utilities.Planner
         public static PlannerLayerIdKey FolderLayerId(string folderName)
         {
             var p = ParseLayerName(folderName);
-            return p != null && p.Phase.HasValue ? new PlannerLayerIdKey(p.Phase, p.Stage, p.SubStage) : null;
+            return p != null && p.Phase.HasValue ? p.ToId() : null;
         }
 
         // The text before the first whitespace (JavaScript's text.search(/\s/)), or all of it.
@@ -1300,11 +1457,13 @@ namespace Utilities.Planner
         /// The name trap (spec 2.1; the Planner's folder editor, layerFolderEdit.ts): a layer with a two-number ID renamed, or
         /// named, with a name that starts with one or two digits and an underscore reads those digits as its sub-stage
         /// ("03_09" renamed "03_09_24_Hour_Closure" reads as 03_09_24). True when <paramref name="to"/>, the ID the new name
-        /// reads, is <paramref name="from"/>, a two-number ID, with a sub-stage added. Either may be null (no ID).
+        /// reads, is <paramref name="from"/>, a two-number ID, with a sub-stage added (the phase and the stage each wearing
+        /// the same letter, or none). Either may be null (no ID).
         /// </summary>
         public static bool IsNameTrap(PlannerLayerIdKey from, PlannerLayerIdKey to)
         {
-            return from != null && to != null && !from.SubStage.HasValue && to.SubStage.HasValue && from.Phase == to.Phase && from.Stage == to.Stage;
+            return from != null && to != null && !from.SubStage.HasValue && to.SubStage.HasValue && SamePhase(from, to)
+                && from.Stage == to.Stage && from.StageLetter == to.StageLetter;
         }
 
         /// <summary>The name trap said plainly (the Planner's trapMessage): digits after a two-number ID read as its sub-stage.</summary>

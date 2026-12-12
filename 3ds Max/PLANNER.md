@@ -63,14 +63,17 @@ carries only the helper, so to the Planner the helper is the layer. A layer's ob
 | --- | --- |
 | Form | `<ID>_<Name>`, for example `02_01_4_Construction_of_Phase1_TM` |
 | ID | Two numbers (phase, stage) or three (phase, stage, sub-stage), with single underscores between them. The phase and the stage have one or two digits. The sub-stage has one or two, or three from 100 to 999 (`51_01_100`), so a stage can hold more than 99 layers. Three digits starting with 0 (`002`) are never a sub-stage: 3ds Max writes copy numbers that way. |
-| Same ID | `6_5_2` and `06_05_2` are the same layer. `06_05` and `06_05_2` are not. The tools always write the ID the current way: two-digit phase and stage, then the sub-stage. |
+| Letters | Each of the three numbers may wear one letter, a to z, straight after its digits: `51a_01c_12d`. A lettered number is another number, after the plain one and before the next: 51, 51a, 51b, 52. So `51a_01` and `51_01` are two layers, and `51_01` < `51_01_1` < `51_01_1a` < `51_01_2` < `51_01_10` < `51_01a` < `51_01a_1` < `51_02`. A capital reads as the small letter, and the tools always write it small (`51A_01C` is `51a_01c`). One letter only: `51_01_12de_Deck` is layer `51_01` named `12de_Deck`, and `51ab_01_Deck` is no layer. The old spellings (a space or several underscores between the numbers, a sub-stage after a hyphen or a full stop, a one-number layer) and the old `Ph1_St02` tags know no letters. |
+| Never a number | `2D`, `3D` and `4D`, in any capitals: one fixed list, the same in the Planner. `51_01_3D_Survey` is layer `51_01` named `3D_Survey`, and `3D_01_Survey` is no layer. Only the word itself: `03d_01_Deck` is phase 3d, `51_01_13d_Deck` is sub-stage 13d. So sub-stages 2d, 3d and 4d cannot be used (a sub-stage is written without a zero in front). |
+| Same ID | `6_5_2` and `06_05_2` are the same layer. `06_05` and `06_05_2` are not, and nor are `06_05` and `06_05a`. The tools always write the ID the current way: two-digit phase and stage, then the sub-stage, each with its letter. |
 | Name | At least one character, with no spaces (use underscores). Hyphens are fine: Unreal's Datasmith import leaves layer names alone. |
 | Helper | Exactly the layer's name. |
 | Dates and TBC | Never in the name. The Planner holds every date. |
 | One ID, one layer | No two layers share an ID, across all of a project's working models. |
-| Trap | After a two-number ID, a name must not start with a number a sub-stage can be (one or two digits, or 100 to 999) and an underscore. `02_05_3_Storey_Frame` reads as layer `02_05_3` named `Storey_Frame`, and `02_05_100_Year_Flood` as layer `02_05_100` named `Year_Flood`. |
+| Trap | After a two-number ID, a name must not start with a number a sub-stage can be (one or two digits, or 100 to 999) and an underscore. `02_05_3_Storey_Frame` reads as layer `02_05_3` named `Storey_Frame`, and `02_05_100_Year_Flood` as layer `02_05_100` named `Year_Flood`. The same goes for such a number with one letter after it: `02_05_2a_Deck` reads as layer `02_05_2a` named `Deck`. A name may start with `2D`, `3D` or `4D`, which are never a number. |
 | One number | `05_Retainment` is not a layer on the new names. The Planner does not schedule the tagged objects under it. |
-| Unchanged | Phase groups, `_<n>_<Name>` (`_02_Phase1_TM`), and the phasing roots: every top-level helper with "phasing" in its name that reads as neither a phase group nor a layer, each on the Max layer of exactly its name. A scene may hold several, one per area of the schedule (section 3.8). |
+| Phase groups | `_<n>_<Name>` (`_02_Phase1_TM`), as before. A lettered phase has a group of its own, `_51a_<Name>`, after `_51_<Name>`: a layer of phase 51a belongs in it, not in `_51_<Name>`. `_51A_<Name>` reads as the group of phase 51a. `_3D_Models` is no phase group (a word that is never a number), and nor is `_51ab_<Name>`. |
+| Unchanged | The phasing roots: every top-level helper with "phasing" in its name that reads as neither a phase group nor a layer, each on the Max layer of exactly its name. A scene may hold several, one per area of the schedule (section 3.8). |
 
 ### 2.2 Object names
 
@@ -222,6 +225,10 @@ groups, stage mismatches and the rest. What it lists is renamed by hand: nothing
 more. It adds one note: "This scene uses the old Ph/St names. The Schedule tab needs the new names: Clean up scene
 graph… there converts the scene. On a live project, wait for the planning team's go-ahead first, as the Planner reads
 the new names only from its next release."
+
+One warning is new: a dated group whose layer ID wears a letter (`51a_01_Deck_17-08-26`) is one no Ph/St tag can name,
+as the old tags know no letters, so no object's tag reads as that layer's. Clean up cleans such a layer's name like any
+other, and asks about an old tag on an object in it (the tag names the plain layer, `51_01`).
 
 ### 2.6 Phasing counts
 
@@ -768,7 +775,7 @@ know are ignored, with a note.
 | Parent ID | the parent row's Planner ID; empty for a Root row, and for a top-level row, which goes directly under its phasing root (section 3.2) |
 | Layer | the name of the Max layer and its helper: `<ID>_<Name>` for a layer (`02_01_4_Construction_of_Phase1_TM`), `_<n>_<Name>` for a phase group, the root's name for a Root row |
 | Kind | `Group` (holds other layers), `Layer` (holds work) or `Root` (a phasing root: written for each top-level folder of the Planner named as a root, in a project with several roots or one that keeps a root folder, and, once there is one, for each root of the model that still has groups or layers outside every root folder; a list with Root rows needs this release or later, as an older tool marks them problems) |
-| ID, Phase, Stage, Sub-stage | the layer ID (`02_01_2`, 2, 1, 2), empty for a group; the ID also finds a layer built by hand |
+| ID, Phase, Stage, Sub-stage | the layer ID (`02_01_2`, 2, 1, 2), empty for a group; the ID also finds a layer built by hand. A number that wears a letter is written with it: `51a_01c_12d`, 51a, 1c, 12d. Only the ID column is read (in any capitals), and only when it is the ID the name carries; the three number columns are for people |
 | Name | the name after the ID |
 | Start, Finish | the layer's first and last day in the Planner: the span of its own work. The preview and the Gantt use them. |
 | TBC | `Yes` when the Planner has not settled the layer's dates: a layer it has not dated yet (still on its placeholder day at the start of the schedule), or one dated but not confirmed |
@@ -1057,12 +1064,15 @@ The dialog asks for:
   chosen, the phasing root. A row of the list with no Max layer yet (one Clean up has not built) is refused, with a
   message. The phase starts on, and follows, the phase of the group Under names;
 - **Kind**: Layer (holds work) or Phase group (holds layers);
-- **ID**: for a layer, its phase (always), its stage and, when ticked, a sub-stage; for a group, its phase;
+- **ID**: for a layer, its phase (always), its stage and, when ticked, a sub-stage; for a group, its phase. The small box
+  after each number takes the one letter the number may wear, a to z (section 2.1); a capital typed is shown, and
+  written, small, and an empty box means no letter. Under a group of a lettered phase (`_51a_<Name>`) the phase starts
+  with that letter;
 - **Name**.
 
 It asks for no date. The Planner gives every date: the layer shows TBC until the Planner's list has it, and the preview
 parks it. **Will be** shows the name as it will be written, and follows the ID and the name as they change: `<ID>_<Name>`
-for a layer (spaces become underscores), `_<pp>_<Name>` for a group.
+for a layer (spaces become underscores; `51a_01c_12d_<Name>` with letters), `_<pp>_<Name>` for a group (`_51a_<Name>`).
 
 It is refused when:
 
@@ -1070,10 +1080,14 @@ It is refused when:
 - the name does not read back as that ID and name. A name led by a number is refused, because it would read as part of
   the ID (`02_05` with "3 Storey Frame" reads as `02_05_3`). So is a name ending in a number in brackets ("Hoarding
   (1)"), which the Planner reads as the copy number 3ds Max gives a copied node, and drops;
+- a letter box holds anything but one letter a to z (a digit, a sign);
+- the sub-stage would be written `2d`, `3d` or `4d`: the Planner never reads those words as a number of a layer ID
+  (section 2.1), so the layer would read as its stage's, named `3d_<Name>`. Another number or another letter is fine
+  (`13d`, `3e`), and so is phase or stage 3 with a d, which is written `03d`;
 - the name holds a date or TBC;
 - a Max layer, a node, a row of the list or a layer added before has the name, or a layer of the phasing tree, a row or a
-  layer added before has the ID;
-- for a group, a phase group of the tree or a row of the list has its phase number.
+  layer added before has the ID (a lettered ID is another ID: `01_02a` can be added beside `01_02`);
+- for a group, a phase group of the tree or a row of the list has its phase (phase 1a is another phase than 1).
 
 **Review…** opens the review, then **Apply** builds it with the layer builder's batch, in one undo record ("Add layer"):
 the Max layer under its parent's layer and a Dummy of the same name on it, linked under the parent's helper. With the

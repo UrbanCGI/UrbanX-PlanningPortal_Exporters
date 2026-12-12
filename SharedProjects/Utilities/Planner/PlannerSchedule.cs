@@ -507,9 +507,15 @@ namespace Utilities.Planner
 
         private static readonly Regex DupSuffix = new Regex(PlannerNaming.JavaScriptSpace + @"*\([0-9]+\)" + PlannerNaming.JavaScriptSpace + @"*\z", RegexOptions.CultureInvariant);
         // JavaScript's "." matches anything but a line end: \n, \r, U+2028 and U+2029.
-        private static readonly Regex PhaseGroupName = new Regex(@"^_([0-9]+)_([^\n\r" + (char)0x2028 + (char)0x2029 + @"]+)\z", RegexOptions.CultureInvariant);
+        // The number may wear one letter ("_51a_..."): a lettered phase has a group of its own.
+        private static readonly Regex PhaseGroupName = new Regex(@"^_([0-9]+)([A-Za-z]?)_([^\n\r" + (char)0x2028 + (char)0x2029 + @"]+)\z", RegexOptions.CultureInvariant);
 
-        /// <summary>The Planner's parsePhaseGroupName: a phase group's folder label (_&lt;n&gt;_&lt;name&gt;), or null.</summary>
+        /// <summary>
+        /// The Planner's parsePhaseGroupName: a phase group's folder label (_&lt;n&gt;_&lt;name&gt;, or _&lt;n&gt;&lt;letter&gt;_&lt;name&gt;
+        /// for a lettered phase), or null. A word that is never a number of a layer ID (<see cref="PlannerNaming.IgnoredIdWords"/>:
+        /// "_3D_Models") is no group. <see cref="PhasingNameFixer.TryReadPhaseGroup(string, out int, out string)"/> gives the
+        /// phase's number and letter.
+        /// </summary>
         public static string ParsePhaseGroup(string raw)
         {
             if (raw == null)
@@ -517,7 +523,8 @@ namespace Utilities.Planner
                 return null;
             }
             var label = DupSuffix.Replace(raw, string.Empty, 1).Trim(PlannerNaming.JavaScriptSpaceChars);
-            return PhaseGroupName.IsMatch(label) ? label : null;
+            var m = PhaseGroupName.Match(label);
+            return m.Success && !PlannerNaming.IsIgnoredIdWord(m.Groups[1].Value + m.Groups[2].Value) ? label : null;
         }
 
         // ---------------------------------------------------------------------------------------------------------

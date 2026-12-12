@@ -61,11 +61,13 @@ namespace Utilities.Planner
         // JavaScript patterns read.
         private const string Space = PlannerNaming.JavaScriptSpace;
         private const string NotLineEnd = @"[^\n\r\u2028\u2029]";
-        private static readonly Regex GroupPattern = new Regex(@"^_([0-9]+)_(" + NotLineEnd + @"+)\z", Options);
+        // A phase group, _<n>_<name>, its number perhaps wearing one letter (_51a_<name>: a lettered phase has a group of
+        // its own). Groups: 1 the number, 2 its letter, 3 the name.
+        private static readonly Regex GroupPattern = new Regex(@"^_([0-9]+)([A-Za-z]?)_(" + NotLineEnd + @"+)\z", Options);
         // <phase>[._]<stage>[_<split>]_<name>, the split also after a hyphen or a full stop as it was written before (then
         // followed by an underscore). A split written the current way is read as the Planner reads a third number (its
         // LAYER_STAGE, PlannerNaming.LayerStage): one or two digits, or three not starting with 0
-        // (PlannerNaming.LayerSubPattern), after a run of underscores or spaces, here one that
+        // (PlannerNaming.LayerSubDigitsPattern: these forms know no letters), after a run of underscores or spaces, here one that
         // starts with the underscore, then an underscore or a space, so "02_01__2_...", "02_01_ 2_..." and "02_01_2 ..."
         // are sub-stage 2 to the Planner and to the fix alike (which writes them 02_01_2_...). A date after the stage
         // ("02_01_17-08-26_...") stays in the name, and an ID that ends in its third number with nothing after it
@@ -73,7 +75,7 @@ namespace Utilities.Planner
         // any number of digits, as the Planner reads it; ReadLayerName leaves one of three digits or more as it is. Groups:
         // phase, after (the character after the phase), stage, sep (the characters before the split), split, gap (the
         // character after a split written the current way), rest.
-        private static readonly Regex LayerPattern = new Regex(@"^(?<phase>[0-9]+)(?<after>[._])(?<stage>[0-9]+)(?:(?<sep>[.-])(?<split>[0-9]+)_|(?<sep>_[_ ]*)(?<split>" + PlannerNaming.LayerSubPattern + @")(?<gap>[_ ])|_(?![_ ]*" + PlannerNaming.LayerSubPattern + @"[_ ]*\z))(?<rest>" + NotLineEnd + @"+)\z", Options);
+        private static readonly Regex LayerPattern = new Regex(@"^(?<phase>[0-9]+)(?<after>[._])(?<stage>[0-9]+)(?:(?<sep>[.-])(?<split>[0-9]+)_|(?<sep>_[_ ]*)(?<split>" + PlannerNaming.LayerSubDigitsPattern + @")(?<gap>[_ ])|_(?![_ ]*" + PlannerNaming.LayerSubDigitsPattern + @"[_ ]*\z))(?<rest>" + NotLineEnd + @"+)\z", Options);
         // A layer of one number whose sub-stage is written an old way, "06-2_<name>" or "06.2_<name>": the convention has
         // no room for it, so its phase goes in front (OneNumberPhase). LayerPattern reads the full stop form too, as a full
         // stop after the phase ("6.06_..."); the objects tell the two apart (ReadOneNumber). Each number takes any digits,
@@ -167,10 +169,19 @@ namespace Utilities.Planner
         ///     "02_123_..." being stage 2 of one number to the Planner): retagging the objects to the fix's reading would
         ///     part them from their layer in the Planner. A full stop after the phase ("6.06_...") is a slip the fix
         ///     corrects, and the Planner's reading of it is not asked.
+        /// A name whose ID wears a letter ("51a_01_...") is no layer of the old names at all: a Ph/St tag cannot write a
+        /// letter, so no object could be tagged for it (<see cref="LayerRead.Lettered"/> gives the Planner's reading; Clean
+        /// up reads it the new names' way).
         /// </summary>
         internal static LayerRead ReadLayerName(string name, IEnumerable<PlannerMeshName> objects)
         {
             var read = new LayerRead();
+            var lettered = PlannerNaming.ParseLayerName(name);
+            if (lettered != null && lettered.HasLetter)
+            {
+                read.Lettered = lettered;
+                return read;
+            }
             var one = ReadOneNumber(name, objects);
             if (one != null)
             {
@@ -281,7 +292,7 @@ namespace Utilities.Planner
         }
 
         // A sub-stage written an old way that the underscore form cannot write: more than three digits, or three starting
-        // with 0 (the Planner reads a third number of one or two digits, or of 100 to 999: PlannerNaming.LayerSubPattern).
+        // with 0 (the Planner reads a third number of one or two digits, or of 100 to 999: PlannerNaming.LayerSubDigitsPattern).
         internal static bool LongSplit(string split)
         {
             return split.Length > 3 || (split.Length == 3 && split[0] == '0');
@@ -306,12 +317,66 @@ namespace Utilities.Planner
             return separator.Value == "." ? PlannerLegacyForm.Dot : separator.Value == "-" ? PlannerLegacyForm.Hyphen : PlannerLegacyForm.None;
         }
 
-        /// <summary>Reads a name as a phase group, <c>_&lt;n&gt;_&lt;name&gt;</c>, giving its phase.</summary>
+        /// <summary>
+        /// Reads a name as a phase group, <c>_&lt;n&gt;_&lt;name&gt;</c>, giving its phase number. The number may wear a letter
+        /// (<see cref="TryReadPhaseGroup(string, out int, out string)"/> gives it): "_51a_..." and "_51_..." are two phases.
+        /// </summary>
         public static bool TryReadPhaseGroup(string name, out int phase)
         {
+            string letter;
+            return TryReadPhaseGroup(name, out phase, out letter);
+        }
+
+        /// <summary>
+        /// Reads a name as a phase group, <c>_&lt;n&gt;_&lt;name&gt;</c>, giving its phase: the number, and the small letter it
+        /// wears ("_51a_Bridge_Works" and "_51A_Bridge_Works" give 51 and "a"), empty when it wears none. A lettered phase
+        /// has a group of its own, after the plain one. A word that is never a number of a layer ID
+        /// (<see cref="PlannerNaming.IgnoredIdWords"/>: "_3D_Models") is no group, and nor is a number with two letters
+        /// ("_51ab_Works"). The Planner's parsePhaseGroupName.
+        /// </summary>
+        public static bool TryReadPhaseGroup(string name, out int phase, out string letter)
+        {
             phase = 0;
+            letter = string.Empty;
             var match = GroupPattern.Match(name ?? string.Empty);
-            return match.Success && TryNumber(match.Groups[1].Value, out phase);
+            if (!match.Success || PlannerNaming.IsIgnoredIdWord(match.Groups[1].Value + match.Groups[2].Value) || !TryNumber(match.Groups[1].Value, out phase))
+            {
+                return false;
+            }
+            letter = match.Groups[2].Value.ToLowerInvariant();
+            return true;
+        }
+
+        /// <summary>
+        /// A phase group's phase as text, the number with its letter ("51a", "3"), or null when the name is no phase group:
+        /// what tells one group's phase from another's, and what a layer's <see cref="PlannerNaming.PhaseText(PlannerLayerIdKey)"/>
+        /// is compared with.
+        /// </summary>
+        public static string PhaseGroupKey(string name)
+        {
+            int phase;
+            string letter;
+            return TryReadPhaseGroup(name, out phase, out letter) ? PlannerNaming.PhaseText(phase, letter) : null;
+        }
+
+        /// <summary>
+        /// A phase group's name in its parts: the number as written with its letter ("_03_Roads" gives "03", "_51A_Works"
+        /// "51A"), and the name after it. False when the name is no phase group.
+        /// </summary>
+        internal static bool TrySplitPhaseGroup(string name, out string number, out string description)
+        {
+            number = null;
+            description = null;
+            int phase;
+            string letter;
+            if (!TryReadPhaseGroup(name, out phase, out letter))
+            {
+                return false;
+            }
+            var match = GroupPattern.Match(name);
+            number = match.Groups[1].Value + match.Groups[2].Value;
+            description = match.Groups[3].Value;
+            return true;
         }
 
         /// <summary>
@@ -527,15 +592,14 @@ namespace Utilities.Planner
             var groups = new List<GroupWork>();
             foreach (var child in scene.ChildrenOf(top.Node))
             {
-                var match = GroupPattern.Match(NameOf(child));
                 int phase;
-                if (scene.LeftOut(child) || !match.Success || !TryNumber(match.Groups[1].Value, out phase))
+                string phaseLetter, digits, groupText;
+                if (scene.LeftOut(child) || !TryReadPhaseGroup(NameOf(child), out phase, out phaseLetter) || !TrySplitPhaseGroup(NameOf(child), out digits, out groupText))
                 {
                     continue;
                 }
-                var group = new GroupWork { Node = child, OldName = NameOf(child), Phase = phase };
-                var digits = match.Groups[1].Value;
-                var groupFix = FixText(match.Groups[2].Value, fixes, group.Why, d => ReadsAsGroup(digits, d), notes, group.OldName);
+                var group = new GroupWork { Node = child, OldName = NameOf(child), Phase = phase, PhaseLetter = phaseLetter };
+                var groupFix = FixText(groupText, fixes, group.Why, d => ReadsAsGroup(digits, d), notes, group.OldName);
                 group.Description = groupFix.Text;
                 group.NewName = "_" + digits + "_" + group.Description;
                 CheckUnreadable(group, groupFix, top, checks);
@@ -567,7 +631,8 @@ namespace Utilities.Planner
                     }
                     continue;
                 }
-                var homes = groups.Where(g => g.Phase == layer.Phase).ToList();
+                // (A layer the fix reads wears no letter, so the group of a lettered phase, _51a_..., is never its home.)
+                var homes = groups.Where(g => g.Phase == layer.Phase && g.PhaseLetter.Length == 0).ToList();
                 if (homes.Count != 1)
                 {
                     unplaced.Add(layer);
@@ -899,10 +964,10 @@ namespace Utilities.Planner
                 "the " + FixNames(unused) + " would leave the name unreadable, so " + (unused.Count == 1 ? "it is" : "they are") + " not used on it"));
         }
 
-        private static bool ReadsAsGroup(string digits, string description)
+        internal static bool ReadsAsGroup(string digits, string description)
         {
-            var match = GroupPattern.Match("_" + digits + "_" + description);
-            return match.Success && match.Groups[1].Value == digits && match.Groups[2].Value == description;
+            string number, text;
+            return TrySplitPhaseGroup("_" + digits + "_" + description, out number, out text) && number == digits && text == description;
         }
 
         // The ID with its split (after an underscore) and the description read back as that ID and that description: a
@@ -964,6 +1029,11 @@ namespace Utilities.Planner
             unread = null;
             var name = NameOf(node);
             var read = ReadLayerName(name, ObjectsOf(node, scene));
+            if (read.Lettered != null)
+            {
+                unread = "its layer ID wears a letter (" + PlannerIdText(read.Lettered) + "), which a Ph/St tag cannot name; left as it is";
+                return null;
+            }
             if (read.Left != LayerLeft.None)
             {
                 unread = LeftText(read, name);
@@ -1070,15 +1140,17 @@ namespace Utilities.Planner
             }
         }
 
-        // A group's ID as the Planner reads it, for the Check lines: "02_01_2", or "one number, stage 02".
+        // A group's ID as the Planner reads it, for the Check lines: "02_01_2", or "one number, stage 02"; each number with
+        // the letter it wears ("51a_01c_12d").
         internal static string PlannerIdText(PlannerLayerName planner)
         {
             if (planner == null)
             {
                 return "no layer at all";
             }
-            var stage = Pad2(planner.Stage) + (planner.SubStage.HasValue ? "_" + planner.SubStage.Value.ToString(CultureInfo.InvariantCulture) : string.Empty);
-            return planner.Phase.HasValue ? Pad2(planner.Phase.Value) + "_" + stage : "one number, stage " + stage;
+            var stage = Pad2(planner.Stage) + planner.StageLetter
+                + (planner.SubStage.HasValue ? "_" + planner.SubStage.Value.ToString(CultureInfo.InvariantCulture) + planner.SubLetter : string.Empty);
+            return planner.Phase.HasValue ? Pad2(planner.Phase.Value) + planner.PhaseLetter + "_" + stage : "one number, stage " + stage;
         }
 
         // The tagged objects of a layer node that the export keeps as geometry: its children that are neither helpers
@@ -1770,6 +1842,8 @@ namespace Utilities.Planner
         private sealed class GroupWork : NodeWork
         {
             public int Phase;
+            /// <summary>The small letter its phase wears ("_51a_..." gives "a"); empty when it wears none.</summary>
+            public string PhaseLetter = string.Empty;
             public string Description;
 
             public override PhasingFixItem Item
@@ -1873,6 +1947,11 @@ namespace Utilities.Planner
             public PhasingLayerId Reading;
             /// <summary>The Planner's reading of an ID it reads otherwise (PlannerReadsOtherwise).</summary>
             public PlannerLayerName Planner;
+            /// <summary>
+            /// The Planner's reading of a name whose ID wears a letter ("51a_01_..."), or null: no layer of the old names (a
+            /// Ph/St tag cannot write a letter), so <see cref="Id"/> is null and <see cref="Left"/> None.
+            /// </summary>
+            public PlannerLayerName Lettered;
         }
 
         internal sealed class TextFix
@@ -2003,7 +2082,8 @@ namespace Utilities.Planner
                     }
                     var group = groups[node.Key];
                     var phase = PlannerNamingValidator.GroupPhase(group, list);
-                    if (phase.HasValue)
+                    // (A layer whose ID wears a letter is one no Ph/St tag names.)
+                    if (phase.HasValue && !group.HasLetter)
                     {
                         result.Add(new OutsideLayer { Name = NameOf(node), Phase = phase.Value, Stage = group.Stage, SubStage = group.SubStage, Start = group.Start, Order = i });
                     }

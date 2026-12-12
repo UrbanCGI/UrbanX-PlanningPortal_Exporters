@@ -16,6 +16,14 @@ namespace Utilities.Planner
         public int? Phase;
         public int Stage;
         public int? SubStage;
+        /// <summary>
+        /// The one letter, a to z, each number may wear straight after it ("51a_01c_12d"; a group's phase too, "_51a_..."),
+        /// as typed: null or empty for none, and a capital is taken as the small letter. Anything else is refused
+        /// (<see cref="PlannerAddLayer.Compose"/>).
+        /// </summary>
+        public string PhaseLetter;
+        public string StageLetter;
+        public string SubLetter;
         /// <summary>The descriptive name; spaces become underscores.</summary>
         public string Name;
     }
@@ -286,11 +294,29 @@ namespace Utilities.Planner
         /// <summary>
         /// The name the convention gives the new layer or group, or null with why it cannot be written: a layer
         /// &lt;ID&gt;_&lt;Name&gt; ("02_01_3_Barrier_works"), its phase needed, which must read back as that ID and that name (a
-        /// name led by a number would be read as part of the ID) with no date or TBC in it; a group _&lt;nn&gt;_&lt;Name&gt;.
+        /// name led by a number would be read as part of the ID) with no date or TBC in it; a group _&lt;nn&gt;_&lt;Name&gt;. Each
+        /// number may wear one letter, a to z, written small ("51a_01c_12d_Deck", "_51a_Bridge_Works"); a number that
+        /// would then be written as a word the Planner never reads as a number (<see cref="PlannerNaming.IgnoredIdWords"/>:
+        /// sub-stage 2d, 3d or 4d) is refused.
         /// </summary>
         public static string Compose(PlannerNewLayer spec, out string problem)
         {
             problem = null;
+            // The letters as written: small, and only those of the numbers the name has (a group has its phase only).
+            string phaseLetter, stageLetter = string.Empty, subLetter = string.Empty;
+            problem = LetterProblem(spec.PhaseLetter, "phase", out phaseLetter);
+            if (problem == null && spec.Kind != PlannerLayerKind.Group)
+            {
+                problem = LetterProblem(spec.StageLetter, "stage", out stageLetter);
+                if (problem == null && spec.SubStage.HasValue)
+                {
+                    problem = LetterProblem(spec.SubLetter, "sub-stage", out subLetter);
+                }
+            }
+            if (problem != null)
+            {
+                return null;
+            }
             var name = Spaces.Replace((spec.Name ?? string.Empty).Trim(PlannerNaming.JavaScriptSpaceChars), "_");
             if (name.Length == 0)
             {
@@ -317,11 +343,12 @@ namespace Utilities.Planner
                     problem = "a phase number has one or two digits";
                     return null;
                 }
-                var group = "_" + spec.Phase.Value.ToString("00", CultureInfo.InvariantCulture) + "_" + name;
+                var group = "_" + spec.Phase.Value.ToString("00", CultureInfo.InvariantCulture) + phaseLetter + "_" + name;
                 int phase;
-                if (!PhasingNameFixer.TryReadPhaseGroup(group, out phase) || phase != spec.Phase.Value || PlannerSchedule.ParsePhaseGroup(group) == null)
+                string letter;
+                if (!PhasingNameFixer.TryReadPhaseGroup(group, out phase, out letter) || phase != spec.Phase.Value || letter != phaseLetter || PlannerSchedule.ParsePhaseGroup(group) == null)
                 {
-                    problem = "the name " + group + " does not read back as the group of phase " + spec.Phase.Value.ToString(CultureInfo.InvariantCulture);
+                    problem = "the name " + group + " does not read back as the group of phase " + PlannerNaming.PhaseText(spec.Phase.Value, phaseLetter);
                     return null;
                 }
                 return group;
@@ -339,14 +366,24 @@ namespace Utilities.Planner
                 problem = "the phase and the stage of a layer ID have one or two digits, and a sub-stage runs from 1 to 999";
                 return null;
             }
-            var id = Id(spec);
+            var wanted = new PlannerLayerIdKey(spec.Phase, phaseLetter, spec.Stage, stageLetter, spec.SubStage, subLetter);
+            // A number written as a listed word is never read as a number of an ID. Only a sub-stage can be: it is written
+            // without a zero in front ("3d"), the phase and the stage with two digits ("03d").
+            var subText = spec.SubStage.HasValue ? spec.SubStage.Value.ToString(CultureInfo.InvariantCulture) + subLetter : string.Empty;
+            if (PlannerNaming.IsIgnoredIdWord(subText))
+            {
+                problem = "a sub-stage cannot be " + subText + ": the Planner never reads " + string.Join(", ", PlannerNaming.IgnoredIdWords.ToArray())
+                    + " as a number of a layer ID, so that a name such as 51_01_3D_Survey keeps its 3D. Give the sub-stage another number or another letter";
+                return null;
+            }
+            var id = wanted.ToString();
             var composed = id + "_" + name;
 
             // It must read back exactly as meant: the ID, then the name as written. After the ID a name led by a number and an
             // underscore reads as a further number of the ID ("02_05" and "3_Storey_Frame" give 02_05_3). A "(n)" at the end is
             // read as the copy number 3ds Max gives a copied node, and dropped ("Hoarding (1)" reads as "Hoarding_").
             var parsed = PlannerNaming.ParseLayerNameV2(composed);
-            if (parsed == null || PlannerNaming.LayerIdKey(parsed.Id) != PlannerNaming.LayerIdKey(new PlannerLayerIdKey(spec.Phase, spec.Stage, spec.SubStage)))
+            if (parsed == null || PlannerNaming.LayerIdKey(parsed.Id) != PlannerNaming.LayerIdKey(wanted))
             {
                 problem = "the name " + composed + " does not read back with the ID " + id
                     + (parsed != null ? " (it reads as " + PlannerNaming.LayerIdText(parsed.Id) + ")" : string.Empty) + ": the name must not start with a number";
@@ -373,10 +410,40 @@ namespace Utilities.Planner
             return composed;
         }
 
-        /// <summary>The layer ID the convention writes: "02_01_2" or "02_01".</summary>
+        /// <summary>
+        /// The layer ID the convention writes: "02_01_2" or "02_01", each number with the letter it wears, small
+        /// ("51a_01c_12d"). A letter that is not one letter a to z is left out (<see cref="Compose"/> refuses it).
+        /// </summary>
         public static string Id(PlannerNewLayer spec)
         {
-            return new PlannerLayerIdKey(spec.Phase, spec.Stage, spec.SubStage).ToString();
+            return new PlannerLayerIdKey(spec.Phase, Letter(spec.PhaseLetter), spec.Stage, Letter(spec.StageLetter), spec.SubStage, Letter(spec.SubLetter)).ToString();
+        }
+
+        /// <summary>
+        /// A letter as typed, as the ID writes it: one letter a to z, small (a capital is taken as the small letter); empty
+        /// for none, and for anything that is not one letter.
+        /// </summary>
+        public static string Letter(string typed)
+        {
+            string letter;
+            return LetterProblem(typed, string.Empty, out letter) == null ? letter : string.Empty;
+        }
+
+        // The letter as written (small; empty for none), or why what was typed is no letter a number can wear.
+        private static string LetterProblem(string typed, string number, out string letter)
+        {
+            var text = (typed ?? string.Empty).Trim(PlannerNaming.JavaScriptSpaceChars);
+            letter = string.Empty;
+            if (text.Length == 0)
+            {
+                return null;
+            }
+            if (text.Length != 1 || !((text[0] >= 'a' && text[0] <= 'z') || (text[0] >= 'A' && text[0] <= 'Z')))
+            {
+                return "the " + number + " can wear one letter, a to z, and \"" + text + "\" is not one: leave the box after the number empty, or give it one letter";
+            }
+            letter = text.ToLowerInvariant();
+            return null;
         }
 
         /// <summary>
@@ -534,11 +601,11 @@ namespace Utilities.Planner
             return above != null ? above.Name : null;
         }
 
-        // The phase number of a phase group's name (_<n>_<name>), as Build reads it, or null.
-        private static int? PhaseOf(string name)
+        // The phase of a phase group's name (_<n>_<name>), as Build reads it, or null: the number with the letter it may wear
+        // ("51a"), as a lettered phase is a phase of its own.
+        private static string PhaseOf(string name)
         {
-            int phase;
-            return PhasingNameFixer.TryReadPhaseGroup(name, out phase) ? phase : (int?)null;
+            return PhasingNameFixer.PhaseGroupKey(name);
         }
 
         /// <summary>
@@ -626,11 +693,11 @@ namespace Utilities.Planner
                 // one row of the list and one group of the phasing tree (a group renamed in the Planner): a second group of a
                 // phase would be taken for the other. So a phase number belongs to one group in the whole scene, and each
                 // root takes its own phases (R21).
-                int phase = spec.Phase.Value;
+                var phase = PlannerNaming.PhaseText(spec.Phase.Value, Letter(spec.PhaseLetter));
                 var sameGroup = scene.Units.FirstOrDefault(u => u.InPhasingTree && u.IdKey == null && PhaseOf(u.Name) == phase);
                 if (sameGroup != null)
                 {
-                    plan.Problem = "the phasing tree has a group of phase " + phase.ToString(CultureInfo.InvariantCulture) + " already (" + sameGroup.Name
+                    plan.Problem = "the phasing tree has a group of phase " + phase + " already (" + sameGroup.Name
                         + (several
                             ? ", " + Where(scene, sameGroup) + "): a phase number belongs to one phase group across every root, so give the group a phase no root "
                                 + "has yet, or add the layers under " + sameGroup.Name
@@ -640,7 +707,7 @@ namespace Utilities.Planner
                 var sameGroupRow = rows.FirstOrDefault(r => PhaseOf(r.Layer) == phase);
                 if (sameGroupRow != null)
                 {
-                    plan.Problem = "the Planner's list has a group of phase " + phase.ToString(CultureInfo.InvariantCulture) + " already (" + sameGroupRow.Layer
+                    plan.Problem = "the Planner's list has a group of phase " + phase + " already (" + sameGroupRow.Layer
                         + "): run Clean up scene graph with the list imported to make it, then add the layers under it, as Clean up would take a second group of that phase for it";
                     return plan;
                 }
