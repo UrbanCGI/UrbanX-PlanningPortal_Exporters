@@ -11,7 +11,8 @@ namespace Max2Babylon
     /// UrbanCGI fork: the Add layer dialog of the Schedule tab. It asks where the layer goes (Under: the phasing root or a
     /// phase group; in a scene with several roots, a root or a phase group beneath it, <see cref="PlannerAddLayer.Parents"/>,
     /// starting on the row chosen in the tab, <see cref="PlannerAddLayer.StartUnder"/>, with a note when that is not the row
-    /// itself), a layer's ID (phase, stage and a sub-stage if it has one) and name, or a phase group's phase and name, and
+    /// itself), a layer's ID (phase, stage and a sub-stage if it has one, each with the one letter it may wear in the small
+    /// box after it) and name, or a phase group's phase and name, and
     /// shows, as it is typed, the name the convention gives it (<see cref="PlannerAddLayer.Compose"/>: &lt;ID&gt;_&lt;Name&gt;, a
     /// group _&lt;nn&gt;_&lt;Name&gt;) or why it cannot be written. It asks for no date: every date comes from the Planner's
     /// layer list (D20). Built in code; modal over the exporter window.
@@ -35,6 +36,10 @@ namespace Max2Babylon
         private readonly NumericUpDown stage = new NumericUpDown();
         private readonly CheckBox subBox = new CheckBox();
         private readonly NumericUpDown sub = new NumericUpDown();
+        // The one letter each number may wear, straight after it ("51a_01c_12d"): empty for none.
+        private readonly TextBox phaseLetter = new TextBox();
+        private readonly TextBox stageLetter = new TextBox();
+        private readonly TextBox subLetter = new TextBox();
         private readonly TextBox nameBox = new TextBox();
         private readonly Label nameLabel = new Label();
         private readonly Button okButton = new Button();
@@ -111,10 +116,12 @@ namespace Max2Babylon
                 // The note was about where Under started; its row closes up.
                 underNote.Visible = false;
                 underNoteSpacer.Visible = false;
-                int? groupPhase = PhaseOf(UnderLayer);
+                string groupLetter;
+                int? groupPhase = PhaseOf(UnderLayer, out groupLetter);
                 if (groupPhase.HasValue)
                 {
                     phase.Value = Math.Max(phase.Minimum, Math.Min(phase.Maximum, groupPhase.Value));
+                    phaseLetter.Text = groupLetter;
                 }
             };
             // The list opens as wide as its longest entry.
@@ -152,13 +159,25 @@ namespace Max2Babylon
             row("Kind", kinds);
 
             // The ID: a layer's phase is always given (one number is no layer on the new names), its stage, and a sub-stage
-            // when ticked; a group has its phase only. It starts on the phase of the group Under starts on.
-            SetUpNumber(phase, 0, 99, PhaseOf(UnderLayer) ?? 1);
+            // when ticked; a group has its phase only. It starts on the phase of the group Under starts on. After each number,
+            // a small box for the one letter it may wear (a to z; a capital typed is shown, and written, small).
+            string startLetter;
+            SetUpNumber(phase, 0, 99, PhaseOf(UnderLayer, out startLetter) ?? 1);
             SetUpNumber(stage, 0, 99, 1);
             SetUpNumber(sub, 1, 999, 1);
             phase.ValueChanged += (s, e) => UpdateName(false);
             stage.ValueChanged += (s, e) => UpdateName(false);
             sub.ValueChanged += (s, e) => UpdateName(false);
+            foreach (var letter in new[] { phaseLetter, stageLetter, subLetter })
+            {
+                letter.Width = 22;
+                letter.MaxLength = 1;
+                letter.CharacterCasing = CharacterCasing.Lower;
+                letter.TextAlign = HorizontalAlignment.Center;
+                letter.Margin = new Padding(0, 3, 3, 3);
+                letter.TextChanged += (s, e) => UpdateName(false);
+            }
+            phaseLetter.Text = startLetter;
             phaseLabel.AutoSize = true;
             phaseLabel.Margin = new Padding(0, 6, 3, 0);
             stageLabel.Text = "Stage";
@@ -168,7 +187,16 @@ namespace Max2Babylon
             subBox.AutoSize = true;
             subBox.Margin = new Padding(8, 3, 3, 3);
             subBox.CheckedChanged += (s, e) => UpdateName(true);
-            row("ID", Line(phaseLabel, phase, stageLabel, stage, subBox, sub));
+            row("ID", Line(phaseLabel, phase, phaseLetter, stageLabel, stage, stageLetter, subBox, sub, subLetter));
+            var letters = new Label
+            {
+                Text = "The small box after each number takes one letter, a to z, if the number wears one (51a_01c_12d); leave it empty for none.",
+                AutoSize = true,
+                MaximumSize = new Size(520, 0),
+                Margin = new Padding(0, 0, 0, 6),
+                ForeColor = SystemColors.GrayText
+            };
+            cells(new Label { AutoSize = true }, letters);
 
             nameBox.Width = 320;
             nameBox.TextChanged += (s, e) => UpdateName(false);
@@ -232,6 +260,9 @@ namespace Max2Babylon
                     Phase = (int)phase.Value,
                     Stage = (int)stage.Value,
                     SubStage = isLayer && subBox.Checked ? (int)sub.Value : (int?)null,
+                    PhaseLetter = phaseLetter.Text,
+                    StageLetter = isLayer ? stageLetter.Text : null,
+                    SubLetter = isLayer && subBox.Checked ? subLetter.Text : null,
                     Name = nameBox.Text
                 };
             }
@@ -246,11 +277,13 @@ namespace Max2Babylon
             base.Dispose(disposing);
         }
 
-        // The phase number of a phase group's name, or null (the phasing root, or a name that has none).
-        private static int? PhaseOf(string layer)
+        // The phase number of a phase group's name, or null (the phasing root, or a name that has none), and the letter it
+        // wears ("_51a_..." gives 51 and "a"), empty for none.
+        private static int? PhaseOf(string layer, out string letter)
         {
             int number;
-            return layer != null && PhasingNameFixer.TryReadPhaseGroup(layer, out number) ? number : (int?)null;
+            letter = string.Empty;
+            return layer != null && PhasingNameFixer.TryReadPhaseGroup(layer, out number, out letter) ? number : (int?)null;
         }
 
         private static void SetUpNumber(NumericUpDown number, int min, int max, int value)
@@ -278,8 +311,10 @@ namespace Max2Babylon
             {
                 phaseLabel.Text = isLayer ? "Phase" : "Phase group";
                 stage.Enabled = isLayer;
+                stageLetter.Enabled = isLayer;
                 subBox.Enabled = isLayer;
                 sub.Enabled = isLayer && subBox.Checked;
+                subLetter.Enabled = isLayer && subBox.Checked;
             }
             string problem;
             var name = PlannerAddLayer.Compose(Spec, out problem);

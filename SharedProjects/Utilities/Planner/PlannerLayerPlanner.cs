@@ -954,9 +954,9 @@ namespace Utilities.Planner
                     && (u.Helper == null || !scene.IsObjectGroup(u.Helper)));
 
             // (3b) counts the phase numbers over the whole list and every phase group of the phasing tree, taken or not.
-            var rowPhaseCount = list.Rows.Select(r => PhaseOf(r.Layer)).Where(p => p.HasValue).GroupBy(p => p.Value).ToDictionary(g => g.Key, g => g.Count());
-            var groupPhaseCount = scene.Units.Where(u => u.InPhasingTree && u.IdKey == null).Select(u => PhaseOf(u.Name)).Where(p => p.HasValue)
-                .GroupBy(p => p.Value).ToDictionary(g => g.Key, g => g.Count());
+            var rowPhaseCount = list.Rows.Select(r => PhaseOf(r.Layer)).Where(p => p != null).GroupBy(p => p, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+            var groupPhaseCount = scene.Units.Where(u => u.InPhasingTree && u.IdKey == null).Select(u => PhaseOf(u.Name)).Where(p => p != null)
+                .GroupBy(p => p, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
 
             // Rows that can be built first, so a row with a problem never takes their layer; then the rest.
             foreach (var pass in new[] { outline.Where(r => !r.HasProblem).ToList(), outline.Where(r => r.HasProblem).ToList() })
@@ -1000,10 +1000,10 @@ namespace Utilities.Planner
                 // made in Max with Add layer, cannot be told from one renamed in the Planner: it is taken for the list's
                 // group of its phase number when that number is unique on both sides (Add layer refuses a group whose
                 // phase number the list or the tree has already); the review shows the rename before anything is done.
-                var rowsByPhase = pass.Where(r => !matches.ContainsKey(r) && r.IdKey == null && PhaseOf(r.Layer).HasValue)
-                    .GroupBy(r => PhaseOf(r.Layer).Value).ToList();
-                var unitsByPhase = scene.Units.Where(u => free(u) && u.PlannerId == null && u.InPhasingTree && u.IdKey == null && PhaseOf(u.Name).HasValue)
-                    .ToLookup(u => PhaseOf(u.Name).Value);
+                var rowsByPhase = pass.Where(r => !matches.ContainsKey(r) && r.IdKey == null && PhaseOf(r.Layer) != null)
+                    .GroupBy(r => PhaseOf(r.Layer), StringComparer.Ordinal).ToList();
+                var unitsByPhase = scene.Units.Where(u => free(u) && u.PlannerId == null && u.InPhasingTree && u.IdKey == null && PhaseOf(u.Name) != null)
+                    .ToLookup(u => PhaseOf(u.Name), StringComparer.Ordinal);
                 foreach (var group in rowsByPhase)
                 {
                     int rowCount, groupCount;
@@ -1031,11 +1031,11 @@ namespace Utilities.Planner
                 || (unit.Helper != null && string.Equals(unit.Helper.Name, name, comparison));
         }
 
-        // The phase number of a phase group's name (_<n>_<name>), or null.
-        private static int? PhaseOf(string name)
+        // The phase of a phase group's name (_<n>_<name>), or null: the number with the letter it may wear ("51a"), as a
+        // lettered phase is a phase of its own.
+        private static string PhaseOf(string name)
         {
-            int phase;
-            return PhasingNameFixer.TryReadPhaseGroup(name, out phase) ? phase : (int?)null;
+            return PhasingNameFixer.PhaseGroupKey(name);
         }
 
         // The names the scene ends with if every row without a problem gets its name: Max layers by name in any capitals

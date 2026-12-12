@@ -391,9 +391,10 @@ namespace Utilities.Planner
                 tree.FixerTop = null;
             }
             // The phases of the phase groups directly under the fixer's top node, once for each group, where it moves the
-            // layers directly under that top node.
+            // layers directly under that top node. (The group of a lettered phase, _51a_..., is no home for them: a layer the
+            // fixer reads wears no letter.)
             var groupPhases = parents.Where(p => p.Value == tree.FixerTop)
-                .Select(p => { int phase; return PhasingNameFixer.TryReadPhaseGroup(p.Key, out phase) ? phase : (int?)null; })
+                .Select(p => { int phase; string letter; return PhasingNameFixer.TryReadPhaseGroup(p.Key, out phase, out letter) && letter.Length == 0 ? phase : (int?)null; })
                 .Where(p => p.HasValue).Select(p => p.Value).ToList();
             foreach (var groupName in groupNames)
             {
@@ -637,7 +638,7 @@ namespace Utilities.Planner
                     phase = GroupPhase(group, members[group.Label]);
                     phases[group.Label] = phase;
                 }
-                Func<PlannerMeshSegment, bool> owns = s => PlannerNaming.SameStage(s.Stage, s.SubStage, group.Stage, group.SubStage) && (!phase.HasValue || s.Phase == phase.Value);
+                Func<PlannerMeshSegment, bool> owns = s => HasStageOf(s, group) && (!phase.HasValue || s.Phase == phase.Value);
                 if (owns(lead) || owns(trail))
                 {
                     continue;
@@ -1279,6 +1280,7 @@ namespace Utilities.Planner
             }
             owner.Stage = group.Stage;
             owner.SubStage = group.SubStage;
+            owner.Lettered = group.HasLetter;
             var list = members.ToList();
             bool fromLeading;
             owner.Phase = GroupPhase(group, list.Select(m => m.Parsed), out fromLeading);
@@ -1329,10 +1331,11 @@ namespace Utilities.Planner
             return Majority(list.Select(m => m.Trail).Where(s => HasStageOf(s, group)).Select(s => s.Phase));
         }
 
-        // The tag has the group's stage (sub-stages as SameStage), whatever its phase.
+        // The tag has the group's stage (sub-stages as SameStage), whatever its phase. Never the stage of a group whose ID
+        // wears a letter ("51a_01_..."): a Ph/St tag cannot write a letter, so no tag names such a layer.
         private static bool HasStageOf(PlannerMeshSegment segment, PlannerLayerName group)
         {
-            return segment != null && PlannerNaming.SameStage(segment.Stage, segment.SubStage, group.Stage, group.SubStage);
+            return segment != null && !group.HasLetter && PlannerNaming.SameStage(segment.Stage, segment.SubStage, group.Stage, group.SubStage);
         }
 
         private static int? Majority(IEnumerable<int> values)
@@ -1418,6 +1421,12 @@ namespace Utilities.Planner
                         oneNumber.Add(name);
                     }
                 }
+                if (parsed.HasLetter)
+                {
+                    Add(report, NamingSeverity.Warning, name, string.Format(
+                        "Group '{0}' has a letter in its layer ID ({1}), which a Ph/St tag cannot name, so no object's tag reads as this layer's. Clean up scene graph converts the scene to the new names, where an object is scheduled in the layer it sits in.",
+                        name, PhasingNameFixer.PlannerIdText(parsed)));
+                }
                 if (ContainsWhitespace(name))
                 {
                     Add(report, NamingSeverity.Warning, name, string.Format(
@@ -1492,11 +1501,11 @@ namespace Utilities.Planner
 
         // A group owns the object's work when the stage matches and the sub-stages agree (a plain group number
         // covers the whole stage, and a plain St<n> sits under a sub-numbered group as it always has), and, for a group
-        // named phase then stage ("02_01-2_..."), the phase is the group's.
+        // named phase then stage ("02_01-2_..."), the phase is the group's. A group whose ID wears a letter owns no tag's work
+        // (HasStageOf).
         private static bool MatchesGroup(PlannerMeshSegment segment, PlannerLayerName group)
         {
-            return (!group.Phase.HasValue || segment.Phase == group.Phase.Value)
-                && PlannerNaming.SameStage(segment.Stage, segment.SubStage, group.Stage, group.SubStage);
+            return (!group.Phase.HasValue || segment.Phase == group.Phase.Value) && HasStageOf(segment, group);
         }
 
         // A phasing layer owns the object's work when the tag has its phase and its stage (sub-stages as above).
@@ -1713,6 +1722,8 @@ namespace Utilities.Planner
             public int? Phase;
             public int Stage;
             public int? SubStage;
+            /// <summary>The group's ID wears a letter ("51a_01_..."), which no Ph/St tag can write: it owns and covers no tag's work.</summary>
+            public bool Lettered;
             /// <summary>A group named with one number: its phase came from leading tags (else from trailing ones).</summary>
             public bool PhaseFromLeading;
             /// <summary>A group named with one number: its objects whose tag (leading, or trailing as above) has its stage.</summary>
@@ -1725,13 +1736,13 @@ namespace Utilities.Planner
             /// <summary>The group owns this tag's work: its stage (sub-stages as SameStage), in the group's phase when there is one.</summary>
             public bool Owns(PlannerMeshSegment segment)
             {
-                return (!Phase.HasValue || segment.Phase == Phase.Value) && PlannerNaming.SameStage(segment.Stage, segment.SubStage, Stage, SubStage);
+                return !Lettered && (!Phase.HasValue || segment.Phase == Phase.Value) && PlannerNaming.SameStage(segment.Stage, segment.SubStage, Stage, SubStage);
             }
 
             /// <summary>The group has a phase, and this tag's phase and stage are the group's: another layer's tag it can date.</summary>
             public bool Covers(PlannerMeshSegment segment)
             {
-                return Phase.HasValue && segment.Phase == Phase.Value && PlannerNaming.SameStage(Stage, SubStage, segment.Stage, segment.SubStage);
+                return !Lettered && Phase.HasValue && segment.Phase == Phase.Value && PlannerNaming.SameStage(Stage, SubStage, segment.Stage, segment.SubStage);
             }
         }
 

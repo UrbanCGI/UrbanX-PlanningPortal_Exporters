@@ -326,9 +326,20 @@ not exported correctly using glTF
 **Changes**
 - The Planner's layer list may end with three more columns, Activity IDs, TBC notes and Notes: what the Planner's folder editor holds for each folder (the source activities behind it, such as P6 activity IDs; why its dates are to be confirmed; free notes). The Schedule tab reads them and shows the chosen row's under the side list's heading, as read-only text that can be copied, and at the end of the tooltip of its name in the tree. They are only shown, never used to build anything. A list without them reads as before; an older tool lists them as columns not read.
 
-## Sub-stages up to 999 (UrbanCGI fork, next release)
+## v20261211.14: Sub-stages up to 999 (UrbanCGI fork)
 **Changes**
 - A layer ID's sub-stage now runs from 1 to 999 (`51_01_100`), so a stage may hold more than 99 layers. The phase and the stage keep one or two digits. Before, `51_01_100` read as layer `51_01` with a name starting `100_`, so every layer of a stage from the hundredth on was taken for the same layer: the Planner's layer list marked them as sharing an ID.
 - Three digits starting with 0 are still no sub-stage, so a copy number 3ds Max adds (`_RM_06_05_002`) is never read as a layer. Four digits are never a sub-stage.
 - The layer list, Add layer (its sub-stage box goes to 999), Clean up scene graph, the export check and Fix phasing names follow the same rule. Fix phasing names now corrects an old sub-stage of three digits (`02_02-123`) instead of leaving it to rename by hand.
 - A layer named for a three-digit number right after its ID (`03_09_100_Year_Flood`) now reads as sub-stage 100 of stage 09. The Planner warns about such a name when it is typed.
+
+## Letters in layer IDs (UrbanCGI fork, next release)
+**Changes**
+- Each number of a layer ID may wear one letter, a to z, straight after its digits: `51a_01c_12d`. A lettered number is another number, after the plain one and before the next (51, 51a, 51b, 52), so `51a_01` and `51_01` are two layers. A capital reads as the small letter, and the tools always write it small. Same rule as the Planner's.
+- `2D`, `3D` and `4D`, in any capitals, are never a number of an ID: `51_01_3D_Survey` is layer `51_01` named `3D_Survey`. So sub-stages 2d, 3d and 4d cannot be used; `03d` (a phase or a stage) and `13d` can.
+- One letter only: `51_01_12de_Deck` is layer `51_01` named `12de_Deck`. The old spellings (a space or several underscores between the numbers, a sub-stage after a hyphen or a full stop, a one-number layer) and the old Ph/St tags know no letters, and read as before. An ID with no letter reads as before everywhere.
+- A lettered phase has a phase group of its own, `_51a_<Name>`, after `_51_<Name>`. Clean up scene graph moves a layer of phase 51a into it, never into `_51_<Name>`. `_3D_Models` is no phase group.
+- The Planner's layer list may write an ID with letters (`51a_01c_12d`, with 51a, 1c and 12d in the Phase, Stage and Sub-stage columns). A lettered layer and its plain twin are two rows, not the same layer ID.
+- Add layer has a small box after each number for its letter. It refuses anything but one letter a to z, and a sub-stage that would be written 2d, 3d or 4d, saying why.
+- Before, a name starting with a number and one letter right after a two-number ID was part of the name: `02_05_2a_Deck` was layer `02_05` named `2a_Deck`. It now reads as layer `02_05_2a` named `Deck`. Likewise `01_04x_Kerbs`, which the old names read as a one-number layer, is now layer `01_04x`.
+- On the old names, a layer whose ID wears a letter is one no Ph/St tag can name, and the export check says so. Clean up scene graph cleans such a layer's name like any other, and asks about an old tag on an object in it rather than guess (the tag names the plain layer).

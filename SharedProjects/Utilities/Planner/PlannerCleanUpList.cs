@@ -324,6 +324,7 @@ namespace Utilities.Planner
                 NodeWork work;
                 PlannerLayerNameV2 v2;
                 int phase;
+                string phaseLetter;
                 if (h.Row == null || h.Row.IsRoot)
                 {
                     work = new NodeWork { Node = node, OldName = string.Empty, NewName = h.FinalName, Item = PhasingFixItem.TopLayer };
@@ -349,9 +350,9 @@ namespace Utilities.Planner
                     state.Layers.Add(created);
                     work = created;
                 }
-                else if (PhasingNameFixer.TryReadPhaseGroup(h.FinalName, out phase))
+                else if (PhasingNameFixer.TryReadPhaseGroup(h.FinalName, out phase, out phaseLetter))
                 {
-                    work = new NodeWork { Node = node, OldName = string.Empty, NewName = h.FinalName, Item = PhasingFixItem.Group, Phase = phase };
+                    work = new NodeWork { Node = node, OldName = string.Empty, NewName = h.FinalName, Item = PhasingFixItem.Group, Phase = phase, PhaseLetter = phaseLetter };
                     state.Groups.Add(work);
                     groupsByKey[key] = work;
                 }

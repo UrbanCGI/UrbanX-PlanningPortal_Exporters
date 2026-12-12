@@ -57,8 +57,6 @@ namespace Utilities.Planner
         private const RegexOptions Options = RegexOptions.CultureInvariant;
         private const string NotLineEnd = @"[^\n\r\u2028\u2029]";
 
-        // A phase group, _<n>_<name>.
-        private static readonly Regex GroupPattern = new Regex(@"^_([0-9]+)_(" + NotLineEnd + @"+)\z", Options);
         // A date and the TBC word as the Planner reads them in a layer name: the naming reader's own patterns, so the two
         // never disagree on what a date is.
         private static readonly Regex DateToken = PlannerNaming.DateToken;
@@ -67,7 +65,11 @@ namespace Utilities.Planner
         private static readonly Regex OneNumberLayer = new Regex(@"^([0-9]+)[_ ]+(" + NotLineEnd + @"+)\z", Options);
         // A layer ID of two or three numbers with a space somewhere an underscore belongs, as the Planner's old reader takes it
         // ("02_07 Duct Works_19-10-26", "02_07 3_Kerbs"): phase, stage, sub-stage, then the rest.
-        private static readonly Regex SpacedLayer = new Regex(@"^([0-9]{1,2})[_ ]+([0-9]{1,2})(?:[_ ]+(" + PlannerNaming.LayerSubPattern + @"))?[_ ]+(" + NotLineEnd + @"+)\z", Options);
+        // This looser spelling knows no letters (PlannerNaming.LayerSubDigitsPattern).
+        private static readonly Regex SpacedLayer = new Regex(@"^([0-9]{1,2})[_ ]+([0-9]{1,2})(?:[_ ]+(" + PlannerNaming.LayerSubDigitsPattern + @"))?[_ ]+(" + NotLineEnd + @"+)\z", Options);
+        // A two- or three-number ID as the names write one (single underscores; its numbers may wear letters), then the space
+        // the Planner's old reader takes where the underscore belongs.
+        private static readonly Regex LetteredThenSpace = new Regex("^" + PlannerNaming.LayerIdTextPattern + " ", Options);
         // The old trailing tag, as the Planner's old reader finds it: pinned to the end, or before a note.
         private static readonly Regex OldTrail = PlannerNaming.Trail;
         // A type word with its underscore starting a name: a leading tag on the new names, or, at the start of an own name
@@ -228,15 +230,16 @@ namespace Utilities.Planner
 
                 foreach (var child in scene.ChildrenOf(node))
                 {
-                    var match = GroupPattern.Match(NameOf(child));
+                    // A phase group, _<n>_<name>; the number may wear a letter (_51a_<name>), kept as it is written.
                     int phase;
-                    if (scene.LeftOut(child) || !match.Success || !PhasingNameFixer.TryReadPhaseGroup(NameOf(child), out phase))
+                    string phaseLetter, digits, groupText;
+                    if (scene.LeftOut(child) || !PhasingNameFixer.TryReadPhaseGroup(NameOf(child), out phase, out phaseLetter)
+                        || !PhasingNameFixer.TrySplitPhaseGroup(NameOf(child), out digits, out groupText))
                     {
                         continue;
                     }
-                    var digits = match.Groups[1].Value;
-                    var group = new NodeWork { Node = child, OldName = NameOf(child), Item = PhasingFixItem.Group, Phase = phase, Root = work };
-                    var fix = PhasingNameFixer.FixText(match.Groups[2].Value, state.Fixes, group.Why, d => ReadsAsGroup(digits, d), notes, group.OldName);
+                    var group = new NodeWork { Node = child, OldName = NameOf(child), Item = PhasingFixItem.Group, Phase = phase, PhaseLetter = phaseLetter, Root = work };
+                    var fix = PhasingNameFixer.FixText(groupText, state.Fixes, group.Why, d => PhasingNameFixer.ReadsAsGroup(digits, d), notes, group.OldName);
                     group.NewName = "_" + digits + "_" + fix.Text;
                     Unreadable(group, fix);
                     state.Groups.Add(group);
@@ -320,19 +323,20 @@ namespace Utilities.Planner
             foreach (var layer in state.Layers.Where(l => !l.Left && l.UnderRoot))
             {
                 var root = layer.Root.Node;
-                var homes = state.Groups.Where(g => g.Root == layer.Root && g.Phase == layer.Id.Phase.Value).ToList();
+                // A lettered phase is a phase of its own: a layer of phase 51a goes into _51a_<name>, never into _51_<name>.
+                var homes = state.Groups.Where(g => g.Root == layer.Root && g.HasPhaseOf(layer.Id)).ToList();
                 if (homes.Count != 1)
                 {
-                    var phase = layer.Id.Phase.Value;
+                    var phase = PlannerNaming.PhaseText(layer.Id);
                     layer.Checks.Add(homes.Count == 0
-                        ? "a layer of phase " + phase.ToString(CultureInfo.InvariantCulture) + ", but there is no group _" + Pad2(phase) + "_<name> to move it into; it stays under " + layer.Root.NewName
-                        : "a layer of phase " + phase.ToString(CultureInfo.InvariantCulture) + ", and " + homes.Count.ToString(CultureInfo.InvariantCulture) + " groups have that phase ("
+                        ? "a layer of phase " + phase + ", but there is no group _" + Pad2(layer.Id.Phase.Value) + layer.Id.PhaseLetter + "_<name> to move it into; it stays under " + layer.Root.NewName
+                        : "a layer of phase " + phase + ", and " + homes.Count.ToString(CultureInfo.InvariantCulture) + " groups have that phase ("
                           + string.Join(", ", homes.Select(g => g.NewName).ToArray()) + "); it stays under " + layer.Root.NewName + " - move it by hand");
                     continue;
                 }
                 layer.Group = homes[0];
                 layer.Moved = true;
-                layer.Why.Add("moved into " + homes[0].NewName + ": it is a layer of phase " + homes[0].Phase.ToString(CultureInfo.InvariantCulture));
+                layer.Why.Add("moved into " + homes[0].NewName + ": it is a layer of phase " + homes[0].PhaseText);
                 state.NodeMoves.Add(new PhasingNodeMove
                 {
                     Key = layer.Node.Key,
@@ -356,12 +360,12 @@ namespace Utilities.Planner
             // on purpose, and its layer list, when imported, decides where it goes.
             if (!state.WithList)
             {
-                foreach (var layer in state.Layers.Where(l => !l.Left && !l.UnderRoot && l.Group != null && l.Id != null && l.Id.Phase.HasValue && l.Group.Phase != l.Id.Phase.Value))
+                foreach (var layer in state.Layers.Where(l => !l.Left && !l.UnderRoot && l.Group != null && l.Id != null && l.Id.Phase.HasValue && !l.Group.HasPhaseOf(l.Id)))
                 {
-                    var phase = layer.Id.Phase.Value;
-                    var homes = state.Groups.Where(g => g.Root == layer.Root && g.Phase == phase).ToList();
-                    layer.Checks.Add("a layer of phase " + phase.ToString(CultureInfo.InvariantCulture) + " in " + layer.Group.NewName + ", a group of phase "
-                        + layer.Group.Phase.ToString(CultureInfo.InvariantCulture) + ", where the Planner files it too; if it belongs to phase " + phase.ToString(CultureInfo.InvariantCulture)
+                    var phase = PlannerNaming.PhaseText(layer.Id);
+                    var homes = state.Groups.Where(g => g.Root == layer.Root && g.HasPhaseOf(layer.Id)).ToList();
+                    layer.Checks.Add("a layer of phase " + phase + " in " + layer.Group.NewName + ", a group of phase "
+                        + layer.Group.PhaseText + ", where the Planner files it too; if it belongs to phase " + phase
                         + ", move it " + (homes.Count == 1 ? "into " + homes[0].NewName + " " : string.Empty) + "by hand");
                 }
             }
@@ -402,27 +406,30 @@ namespace Utilities.Planner
                     continue;
                 }
                 // Every layer of the root on a stage a shared ID is on, its sub-stages too: they take one new stage together.
-                Func<LayerWork, string> stageOf = l => l.Id.Phase.Value.ToString(CultureInfo.InvariantCulture) + "_" + l.Id.Stage.ToString(CultureInfo.InvariantCulture);
+                // (A stage, as a phase, is told by its number and the letter it wears: 51_01 and 51_01a are two stages.)
+                Func<LayerWork, string> stageOf = l => PlannerNaming.LayerIdKey(PlannerNaming.WholeStage(l.Id));
                 var mine = state.Layers.Where(l => !l.Left && l.Root == top && l.Id != null && l.Id.Phase.HasValue).ToList();
                 var stages = new HashSet<string>(mine.Where(l => giving.Ids.Contains(PlannerNaming.LayerIdKey(l.Id))).Select(stageOf), StringComparer.Ordinal);
                 var layers = mine.Where(l => stages.Contains(stageOf(l))).OrderBy(l => l, LayerOrder.Instance).ToList();
                 foreach (var stage in layers.GroupBy(stageOf))
                 {
-                    var phase = stage.First().Id.Phase.Value;
+                    var first = stage.First().Id;
+                    Func<PlannerLayerIdKey, bool> inPhase = id => id != null && id.Phase.HasValue && PlannerNaming.SamePhase(id, first);
                     // Past every stage in use: any root's layers, those left as they are, Max layers with no helper, the list's rows.
-                    var next = state.Layers.Where(l => l.Id != null && l.Id.Phase == phase).Select(l => l.Id.Stage)
-                        .Concat(scene.Units.Where(u => u.InPhasingTree && u.IdKey != null && u.IdKey.Phase == phase).Select(u => u.IdKey.Stage))
-                        .Concat(state.ListIds.Where(id => id.Phase == phase).Select(id => id.Stage)).DefaultIfEmpty(0).Max() + 1;
+                    // The new stage wears no letter; the phase keeps its own, and a sub-stage its own.
+                    var next = state.Layers.Where(l => inPhase(l.Id)).Select(l => l.Id.Stage)
+                        .Concat(scene.Units.Where(u => u.InPhasingTree && inPhase(u.IdKey)).Select(u => u.IdKey.Stage))
+                        .Concat(state.ListIds.Where(inPhase).Select(id => id.Stage)).DefaultIfEmpty(0).Max() + 1;
                     foreach (var layer in stage)
                     {
                         var was = layer.Id;
                         if (next > 99)
                         {
                             layer.Checks.Add("shares its layer ID " + PlannerNaming.LayerIdText(was) + " with " + giving.KeptBy + ", which keeps it, but phase "
-                                + phase.ToString(CultureInfo.InvariantCulture) + " has no free stage left to renumber it to; left as it is - give it another ID by hand");
+                                + PlannerNaming.PhaseText(first) + " has no free stage left to renumber it to; left as it is - give it another ID by hand");
                             continue;
                         }
-                        layer.Id = new PlannerLayerIdKey(phase, next, was.SubStage);
+                        layer.Id = new PlannerLayerIdKey(first.Phase, first.PhaseLetter, next, null, was.SubStage, was.SubLetter);
                         layer.RenumberedFrom = was;
                         var text = PlannerNaming.LayerIdText(layer.Id);
                         layer.NewName = string.IsNullOrEmpty(layer.Part) ? text : text + "_" + layer.Part;
@@ -520,11 +527,17 @@ namespace Utilities.Planner
                     rest = v2.Name;
                 }
                 else if (spaced.Success && old != null && old.Phase.HasValue && IdOf(spaced.Groups[1].Value, spaced.Groups[2].Value, spaced.Groups[3]) != null
-                    && PlannerNaming.LayerIdKey(IdOf(spaced.Groups[1].Value, spaced.Groups[2].Value, spaced.Groups[3])) == PlannerNaming.LayerIdKey(new PlannerLayerIdKey(old.Phase, old.Stage, old.SubStage)))
+                    && PlannerNaming.LayerIdKey(IdOf(spaced.Groups[1].Value, spaced.Groups[2].Value, spaced.Groups[3])) == PlannerNaming.LayerIdKey(old.ToId()))
                 {
                     // A space where the underscore after the ID belongs, as the old names read it ("02_07 Duct Works_19-10-26").
                     layer.Id = IdOf(spaced.Groups[1].Value, spaced.Groups[2].Value, spaced.Groups[3]);
                     rest = spaced.Groups[4].Value;
+                }
+                else if (old != null && old.Phase.HasValue && old.HasLetter && LetteredThenSpace.IsMatch(name))
+                {
+                    // The same after an ID wearing a letter ("51a_01 Deck"), which is written with single underscores only.
+                    layer.Id = old.ToId();
+                    rest = name.Substring(LetteredThenSpace.Match(name).Length);
                 }
                 else
                 {
@@ -652,13 +665,6 @@ namespace Utilities.Planner
                 return false;
             }
             return old.LegacyForm != PlannerLegacyForm.Dot || SubStageFullStop.IsMatch(name.Trim(PlannerNaming.JavaScriptSpaceChars));
-        }
-
-        // A phase group's description that still reads as the group of those digits.
-        private static bool ReadsAsGroup(string digits, string description)
-        {
-            var match = GroupPattern.Match("_" + digits + "_" + description);
-            return match.Success && match.Groups[1].Value == digits && match.Groups[2].Value == description;
         }
 
         // An ID and a name part that read back, on the new names, as that ID with that name.
@@ -2466,10 +2472,11 @@ namespace Utilities.Planner
         }
 
         // An old tag names a layer when the phase is the layer's and the stages agree (a whole stage covers its sub-stages, for
-        // reading old tags only).
+        // reading old tags only). A Ph/St tag writes no letter, so it never names a lettered phase, stage or sub-stage.
         private static bool IsOwnOf(PlannerLayerIdKey layer, Tag tag)
         {
-            return layer != null && layer.Phase == tag.Phase && PlannerNaming.SameStage(tag.Stage, tag.SubStage, layer.Stage, layer.SubStage);
+            var written = new PlannerLayerIdKey(tag.Phase, tag.Stage, tag.SubStage);
+            return layer != null && PlannerNaming.SamePhase(layer, written) && PlannerNaming.SameStage(written, layer);
         }
 
         /// <summary>
@@ -2481,14 +2488,17 @@ namespace Utilities.Planner
         {
             // By the IDs the layers' names give now, which the old tags were written against; a layer the Planner's list adds
             // has its own. Where two roots share the stage (a backup root), the object's own root's layers.
-            var same = state.Layers.Where(l => !l.Left && l.NotALayerWhy == null && l.SceneId.Phase == tag.Phase && l.SceneId.Stage == tag.Stage).ToList();
+            // (A Ph/St tag writes no letter: a lettered phase or stage is another phase or stage, a lettered sub-stage another
+            // sub-stage of the tag's stage.)
+            var same = state.Layers.Where(l => !l.Left && l.NotALayerWhy == null && l.SceneId.Phase == tag.Phase && l.SceneId.Stage == tag.Stage
+                && l.SceneId.PhaseLetter.Length == 0 && l.SceneId.StageLetter.Length == 0).ToList();
             if (root != null && same.Any(l => l.Root == root))
             {
                 same = same.Where(l => l.Root == root || l.Root == null).ToList();
             }
             // A layer renumbered as answered gives way to one that kept the ID.
             same = same.OrderBy(l => l.RenumberedFrom != null ? 1 : 0).ToList();
-            var exact = same.FirstOrDefault(l => l.SceneId.SubStage == tag.SubStage);
+            var exact = same.FirstOrDefault(l => l.SceneId.SubStage == tag.SubStage && l.SceneId.SubLetter.Length == 0);
             if (exact != null)
             {
                 return new Target { Layer = exact };
@@ -2903,6 +2913,19 @@ namespace Utilities.Planner
             public PhasingFixItem Item;
             /// <summary>A phase group's phase.</summary>
             public int Phase;
+            /// <summary>The small letter a phase group's phase wears ("_51a_..." gives "a"); empty when it wears none.</summary>
+            public string PhaseLetter = string.Empty;
+            /// <summary>A phase group's phase as text, the number with its letter: "51a", "3".</summary>
+            public string PhaseText
+            {
+                get { return PlannerNaming.PhaseText(Phase, PhaseLetter); }
+            }
+
+            /// <summary>The phase group's phase is the layer ID's: the same number, wearing the same letter or none.</summary>
+            public bool HasPhaseOf(PlannerLayerIdKey id)
+            {
+                return id != null && id.Phase.HasValue && id.Phase.Value == Phase && id.PhaseLetter == PhaseLetter;
+            }
             public readonly List<string> Why = new List<string>();
             /// <summary>Notes for the review, apart from the change.</summary>
             public readonly List<string> Checks = new List<string>();

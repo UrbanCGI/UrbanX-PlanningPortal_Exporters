@@ -1909,10 +1909,13 @@ namespace Utilities.Planner
                 bool isDated = dated.Contains(layer);
                 layer.Parsed = new PlannerLayerName
                 {
-                    Order = layer.Id.Phase.Value.ToString("00", CultureInfo.InvariantCulture),
+                    Order = layer.Id.Phase.Value.ToString("00", CultureInfo.InvariantCulture) + layer.Id.PhaseLetter,
                     Phase = layer.Id.Phase,
                     Stage = layer.Id.Stage,
                     SubStage = layer.Id.SubStage,
+                    PhaseLetter = layer.Id.PhaseLetter,
+                    StageLetter = layer.Id.StageLetter,
+                    SubLetter = layer.Id.SubLetter,
                     Name = name != null ? name.Name : layer.Label,
                     Label = layer.Label,
                     Tbc = layer.Folder.TbcHere || layer.ParkedOn.HasValue,

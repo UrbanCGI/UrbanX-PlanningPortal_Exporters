@@ -22,13 +22,18 @@ namespace Utilities.Planner
 
     /// <summary>
     /// A layer ID as numbers: one number is a stage, two are phase and stage, three phase, stage and sub-stage
-    /// ("02_01_2"). Used to find a scene layer that has the same ID under another name.
+    /// ("02_01_2"). Used to find a scene layer that has the same ID under another name. Each number of an ID of two or
+    /// three may wear one small letter ("51a_01c_12d"), which makes it another number: "51a_01" and "51_01" are two layers.
     /// </summary>
     public sealed class PlannerLayerIdKey : IEquatable<PlannerLayerIdKey>
     {
         public int? Phase;
         public int Stage;
         public int? SubStage;
+        /// <summary>The small letter each number wears ("51a_01c_12d" gives "a", "c" and "d"); empty when it wears none.</summary>
+        public string PhaseLetter = string.Empty;
+        public string StageLetter = string.Empty;
+        public string SubLetter = string.Empty;
 
         public PlannerLayerIdKey(int? phase, int stage, int? subStage)
         {
@@ -37,15 +42,50 @@ namespace Utilities.Planner
             SubStage = subStage;
         }
 
-        // One or two digits each, the sub-stage up to three when it does not start with 0 (PlannerNaming.LayerSubPattern),
-        // "_" between them (the sub-stage also after the old "-" or "."), and nothing else.
-        private static readonly Regex IdText = new Regex(
-            @"^([0-9]{1,2})(?:_([0-9]{1,2})(?:[_.-](" + PlannerNaming.LayerSubPattern + @"))?)?\z", RegexOptions.CultureInvariant);
+        /// <summary>An ID whose numbers may wear letters; a capital is taken as the small letter, null as none.</summary>
+        public PlannerLayerIdKey(int? phase, string phaseLetter, int stage, string stageLetter, int? subStage, string subLetter)
+        {
+            Phase = phase;
+            Stage = stage;
+            SubStage = subStage;
+            PhaseLetter = phase.HasValue ? Small(phaseLetter) : string.Empty;
+            StageLetter = Small(stageLetter);
+            SubLetter = subStage.HasValue ? Small(subLetter) : string.Empty;
+        }
 
-        /// <summary>The ID as the list's ID column writes it ("02_01_2", "06"), or null when it is not one.</summary>
+        /// <summary>A number of the ID wears a letter.</summary>
+        public bool HasLetter
+        {
+            get { return PhaseLetter.Length > 0 || StageLetter.Length > 0 || SubLetter.Length > 0; }
+        }
+
+        private static string Small(string letter)
+        {
+            return string.IsNullOrEmpty(letter) ? string.Empty : letter.ToLowerInvariant();
+        }
+
+        // A two- or three-number ID as the names write one, each number with the letter it may wear
+        // (PlannerNaming.LayerIdPattern), and nothing else.
+        private static readonly Regex LetteredIdText = new Regex("^" + PlannerNaming.LayerIdPattern + @"\z", RegexOptions.CultureInvariant);
+        // One or two digits each, the sub-stage up to three when it does not start with 0 (PlannerNaming.LayerSubDigitsPattern),
+        // "_" between them (the sub-stage also after the old "-" or "."), and nothing else. A one-number ID and the old
+        // sub-stages know no letters.
+        private static readonly Regex IdText = new Regex(
+            @"^([0-9]{1,2})(?:_([0-9]{1,2})(?:[_.-](" + PlannerNaming.LayerSubDigitsPattern + @"))?)?\z", RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// The ID as the list's ID column writes it ("02_01_2", "06", "51a_01c_12d"), or null when it is not one. A capital
+        /// letter reads as the small one.
+        /// </summary>
         public static PlannerLayerIdKey FromText(string text)
         {
-            var match = IdText.Match((text ?? string.Empty).Trim());
+            var written = (text ?? string.Empty).Trim();
+            var lettered = LetteredIdText.Match(written);
+            if (lettered.Success)
+            {
+                return PlannerNaming.LayerIdOf(lettered.Groups[1].Value, lettered.Groups[2].Value, lettered.Groups[3]);
+            }
+            var match = IdText.Match(written);
             if (!match.Success)
             {
                 return null;
@@ -68,12 +108,13 @@ namespace Utilities.Planner
             {
                 return null;
             }
-            return new PlannerLayerIdKey(parsed.Phase, parsed.Stage, parsed.SubStage);
+            return parsed.ToId();
         }
 
         public bool Equals(PlannerLayerIdKey other)
         {
-            return other != null && other.Phase == Phase && other.Stage == Stage && other.SubStage == SubStage;
+            return other != null && other.Phase == Phase && other.Stage == Stage && other.SubStage == SubStage
+                && other.PhaseLetter == PhaseLetter && other.StageLetter == StageLetter && other.SubLetter == SubLetter;
         }
 
         public override bool Equals(object obj)
@@ -83,21 +124,33 @@ namespace Utilities.Planner
 
         public override int GetHashCode()
         {
-            return ((Phase ?? -1) * 397 + Stage) * 397 + (SubStage ?? -1);
+            unchecked
+            {
+                int hash = ((Phase ?? -1) * 397 + Stage) * 397 + (SubStage ?? -1);
+                return HasLetter ? ((hash * 31 + Rank(PhaseLetter)) * 31 + Rank(StageLetter)) * 31 + Rank(SubLetter) : hash;
+            }
         }
 
-        /// <summary>"02_01_2", "02_01" or "06", two digits each but the sub-stage.</summary>
+        private static int Rank(string letter)
+        {
+            return letter.Length > 0 ? letter[0] : 0;
+        }
+
+        /// <summary>
+        /// "02_01_2", "02_01" or "06", two digits each but the sub-stage; each number's letter straight after it
+        /// ("51a_01c_12d").
+        /// </summary>
         public override string ToString()
         {
             var text = new StringBuilder();
             if (Phase.HasValue)
             {
-                text.Append(Phase.Value.ToString("00", CultureInfo.InvariantCulture)).Append('_');
+                text.Append(Phase.Value.ToString("00", CultureInfo.InvariantCulture)).Append(PhaseLetter).Append('_');
             }
-            text.Append(Stage.ToString("00", CultureInfo.InvariantCulture));
+            text.Append(Stage.ToString("00", CultureInfo.InvariantCulture)).Append(StageLetter);
             if (SubStage.HasValue)
             {
-                text.Append('_').Append(SubStage.Value.ToString(CultureInfo.InvariantCulture));
+                text.Append('_').Append(SubStage.Value.ToString(CultureInfo.InvariantCulture)).Append(SubLetter);
             }
             return text.ToString();
         }
